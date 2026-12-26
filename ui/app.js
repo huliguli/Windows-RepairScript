@@ -1461,7 +1461,7 @@ function promptModal(title, body, vorgabe, onOk){
    ===================================================================== */
 const SUBS = {
   hilfe:     { title:'Etwas geht nicht?',    zurueck:'start', lead:'Wählen Sie, was klemmt. Sie bekommen die Schritte, die dabei am ehesten helfen, einen nach dem anderen.' },
-  schutz:    { title:'Schutz verstärken',    zurueck:'start', lead:'Windows bringt Schutzfunktionen mit, die ab Werk aus sind. Hier sehen Sie, welche auf diesem PC noch fehlen und was sie im Alltag kosten. Es wird nichts installiert.' },
+  schutz:    { title:'Schutz verstärken',    zurueck:'start', lead:'Windows bringt Schutzfunktionen mit, die oft ausgeschaltet sind. Hier sehen Sie, welche auf diesem PC noch fehlen und was sie im Alltag kosten. Es wird nichts installiert.' },
   storage:   { title:'Wo steckt der Platz?', lead:'Wir sehen nach, was Ihren Speicher belegt: was sich gefahrlos wegräumen lässt und was Ihnen selbst gehört. Zuerst wird nur geschaut. Gelöscht wird nichts, was Sie nicht ausdrücklich auswählen.' },
   registry:  { title:'Einträge, die ins Leere zeigen', lead:'Windows führt eine Liste, in der Programme hinterlegen, wo ihre Dateien liegen. Wird ein Programm entfernt, bleibt der Eintrag manchmal stehen und zeigt auf nichts mehr. Hier sehen Sie diese Einträge.' },
   history:   { title:'Verlauf',              lead:'Was in der Vergangenheit ausgeführt wurde.' },
