@@ -239,7 +239,13 @@ namespace WartungsToolbox.Kern.Regeln
                     return b;
 
                 case Problemcodes.Defekt:
-                    b.Zustand = Zustand.Bad;
+                    // SWD\ ist der Software-Geraete-Enumerator: hinter so einem Eintrag steckt kein
+                    // Bauteil, das ausfallen kann (gemessen: "Synthetic Gamepad", Code 10, 92 Laeufe
+                    // "bad", obwohl alles lief). Gemeldet wird es, aber nicht als Problem des PCs.
+                    bool software = IstSoftwareGeraet(g.InstanzId);
+                    b.Zustand = software ? Zustand.Warn : Zustand.Bad;
+                    b.Abhaken = Einordnung.Kennung(b.Schluessel, code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    if (software) b.Detail.Add("Software-Gerät (Instanz beginnt mit SWD\\): ein Programm hat es angelegt, es ist kein Bauteil; deshalb Warnung statt Problem.");
                     b.Satz = "„" + name + "“ meldet Code " + code + ": " + eintrag.Bedeutung;
                     if (eintrag.Ursache == Problemcodes.Treiber)
                     {
@@ -276,6 +282,7 @@ namespace WartungsToolbox.Kern.Regeln
                         b.Titel = IstAbschaltCode(code) ? "Gerät absichtlich abgeschaltet" : "So gewollt: Gerät läuft nicht";
                         b.Satz = "„" + name + "“ " + AbsichtPraedikat(code) + ", so wie Sie es festgelegt haben; hier gibt es nichts zu tun.";
                         b.Rat = null;
+                        b.Abhaken = frageId;   // der Weg zurueck: "Noch einmal fragen"
                         b.Detail.Add("Ihre Antwort auf die Frage " + frageId + ": so lassen.");
                         return b;
                     }
@@ -295,6 +302,7 @@ namespace WartungsToolbox.Kern.Regeln
                             b.Massnahmen.Add(MAktivieren);
                             b.Parameter[ParamInstanzId] = g.InstanzId;
                         }
+                        b.Abhaken = frageId;   // doch so lassen
                         b.Detail.Add("Ihre Antwort auf die Frage " + frageId + ": wieder einschalten.");
                         return b;
                     }
@@ -307,6 +315,12 @@ namespace WartungsToolbox.Kern.Regeln
                     return b;
             }
             return null;
+        }
+
+        /// <summary>Vom Software-Geraete-Enumerator angelegt (Instanz SWD\...): kein Bauteil, sondern ein Eintrag eines Programms oder Dienstes.</summary>
+        public static bool IstSoftwareGeraet(string instanzId)
+        {
+            return instanzId != null && instanzId.StartsWith("SWD\\", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Der Anzeigename ist lokalisiert und nur Anzeige; fehlt er, bleibt die Instanz-ID.</summary>

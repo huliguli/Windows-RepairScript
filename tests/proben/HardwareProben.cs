@@ -228,8 +228,8 @@ namespace WartungsToolbox.Proben
             g.InstanzId = Fragwuerdig;
             g.ProblemCode = 10;
             var b3 = Harness.Einer(Laufen(h, s, new Entscheidungen()), "geraet.problem." + Fragwuerdig);
-            h.Ist("Code 10 mit unzulaessiger Id: bad, nur der Rat geraet.treiber.zurueck, kein geraet.treiber.neu, kein Parameter",
-                b3 != null && b3.Zustand == Zustand.Bad && b3.Massnahmen.SequenceEqual(new[] { WartungsToolbox.Kern.Regeln.Hardware.MTreiberZurueck }) && !b3.Parameter.ContainsKey(WartungsToolbox.Kern.Regeln.Hardware.ParamInstanzId), b3 == null ? "null" : string.Join(",", b3.Massnahmen));
+            h.Ist("Code 10 mit unzulaessiger Id (SWD, Software-Geraet): warn, nur der Rat geraet.treiber.zurueck, kein geraet.treiber.neu, kein Parameter",
+                b3 != null && b3.Zustand == Zustand.Warn && b3.Massnahmen.SequenceEqual(new[] { WartungsToolbox.Kern.Regeln.Hardware.MTreiberZurueck }) && !b3.Parameter.ContainsKey(WartungsToolbox.Kern.Regeln.Hardware.ParamInstanzId), b3 == null ? "null" : string.Join(",", b3.Massnahmen));
             h.Ist("Code 10 mit unzulaessiger Id: Rat nennt den Geraete-Manager von Hand und die Kennung als Grund", b3 != null && b3.Rat.Contains("Geräte-Manager") && b3.Rat.Contains("von Hand") && b3.Rat.Contains("Kennung"), b3 == null ? null : b3.Rat);
             g.InstanzId = Sauber;
             var b4 = Harness.Einer(Laufen(h, s, new Entscheidungen()), "geraet.problem." + Sauber);

@@ -63,6 +63,9 @@ namespace WartungsToolbox
     ///       Zeile (IP=evil, 5 Felder, doppelte SettingID = abgelehnt); Firewall eingehend nur mit
     ///       DefaultInboundAction 0|1 und Profil 1|2|4; Winlogon nur mit beiden Vorwerten ohne
     ///       Steuerzeichen; Winsock, Update-Reset und Treiber-Neuinstallation haben keinen Rueckweg.
+    ///   (k) Selbststart-Aufgabe aus 8.0 (seit 8.4): der erhoehte Start ersetzt sie durch eine ohne
+    ///       Rechte, die das Konto selbst loeschen darf. Echte Aufgaben nur in der CI, sonst laeuft
+    ///       nur die Auswertung der Rechte.
     ///
     /// Uebersetzt wird mit allem ausser host\ (Pipe.cs zieht Messung und Ausfuehrung nach sich),
     /// siehe tests\run-tests.ps1. Ausgabe [ok]/[FEHL] je Teilpruefung, Exit 1 bei mindestens einem Rot.
@@ -76,7 +79,7 @@ namespace WartungsToolbox
         // (Probe 7 der Suite); mit Namen nur diese, damit die Suite Sicherungsdatei, Rueckweg-Inhalt,
         // Kennungen, Export-Herkunft und den M4-Rueckweg-Inhalt in eigenen Pruefungen zaehlen kann
         // (docs/M3-ENTWURF.md 10.1, Punkte 1, 3 und 4; docs/M4-ENTWURF.md 8.2, Punkt 4).
-        static readonly string[] Gruppen = { "pipe", "rechte", "uebernahme", "abschluss", "laufid", "sicherung", "rueckweg", "kennungen", "export", "m4rueckweg" };
+        static readonly string[] Gruppen = { "pipe", "rechte", "uebernahme", "abschluss", "laufid", "sicherung", "rueckweg", "kennungen", "export", "m4rueckweg", "selbststart" };
 
         static void Ist(string was, bool bedingung, string detail)
         {
@@ -114,6 +117,8 @@ namespace WartungsToolbox
                 if (laeuft("kennungen")) PruefeKennungen(nur.Contains("kennungen"));
                 if (laeuft("export")) PruefeExportHerkunft(ordner);
                 if (laeuft("m4rueckweg")) PruefeRueckwegInhaltM4(ordner);
+                // Nur auf Zuruf: in der CI legt die Gruppe echte Aufgaben unter Wegwerf-Namen an.
+                if (nur.Contains("selbststart")) PruefeSelbststart(ordner);
             }
             catch (Exception ex)
             {
@@ -132,6 +137,120 @@ namespace WartungsToolbox
             // Eine leere Antwort ist kein bestandener Lauf: ohne eine einzige Teilpruefung Exit 1.
             if (geprueft == 0) Ist("mindestens eine Teilpruefung ist gelaufen", false, "keine");
             Environment.Exit(fehler == 0 ? 0 : 1);
+        }
+
+        // ---- (k) Selbststart-Aufgabe aus dem erhoehten Start ersetzen --------------------
+        //
+        // Ueberall: die Auswertung der Rechte (KontoHatVollzugriff), die SID aus der Beschreibung
+        // (AufgabenSid) und eine Aufgabe, die es nicht gibt. Echte Aufgaben nur in der CI
+        // (GITHUB_ACTIONS, erhoeht): dort entsteht unter einem Wegwerf-Namen eine Aufgabe wie aus
+        // 8.0, und gemessen wird, was der Nutzer spaeter braucht, naemlich dass ein Prozess OHNE
+        // Administratorrechte sie loeschen kann. Die Gegenprobe steht davor: die 8.0-Aufgabe selbst
+        // darf sich so NICHT loeschen lassen, sonst bewiese die Messung nichts.
+
+        static void PruefeSelbststart(string ordner)
+        {
+            string ich;
+            using (WindowsIdentity wi = WindowsIdentity.GetCurrent()) ich = wi.User.Value;
+            const string Fremd = "S-1-5-21-1111111111-2222222222-3333333333-1001";
+            // Gemessen an der 8.0-Aufgabe des Betreibers und an einer selbst angelegten (26.12.2026).
+            string dacl80 = "D:(A;ID;0x1f019f;;;BA)(A;ID;0x1f019f;;;SY)(A;ID;FA;;;BA)(A;;FR;;;" + Fremd + ")";
+            string daclEigen = "D:(A;ID;0x1f019f;;;BA)(A;ID;0x1f019f;;;SY)(A;ID;FA;;;" + Fremd + ")(A;;FR;;;" + Fremd + ")";
+            Ist("Rechte der 8.0-Aufgabe: das Konto hat keinen Vollzugriff", !Scheduler.KontoHatVollzugriff(dacl80, Fremd), "");
+            Ist("Rechte einer selbst angelegten Aufgabe: Vollzugriff", Scheduler.KontoHatVollzugriff(daclEigen, Fremd), "");
+            Ist("Rechte mit einem Verbot fuer das Konto: kein Vollzugriff", !Scheduler.KontoHatVollzugriff("D:(D;;FA;;;" + Fremd + ")(A;;FA;;;" + Fremd + ")", Fremd), "");
+            Ist("leere Rechte: kein Vollzugriff", !Scheduler.KontoHatVollzugriff("", Fremd) && !Scheduler.KontoHatVollzugriff(null, Fremd), "");
+            string xml = "<Task><Triggers><LogonTrigger><UserId>PC</UserId></LogonTrigger></Triggers><Principals><Principal id=\"Author\"><UserId>" + Fremd + "</UserId></Principal></Principals></Task>";
+            Ist("SID aus der Beschreibung, nicht aus dem Ausloeser", Scheduler.AufgabenSid(xml, "PC") == Fremd, Scheduler.AufgabenSid(xml, "PC") ?? "null");
+            Ist("ohne SID und ohne aufloesbaren Namen: null", Scheduler.AufgabenSid("<Task/>", "gibt-es-nicht-" + Guid.NewGuid().ToString("N")) == null, "");
+
+            string name = "WindowsWartung-Probe-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            string exe = Path.Combine(ordner, "Probe & Co", "WindowsWartung.exe");
+            string fehlt = Scheduler.StartTaskErhoehtErneuern(name, exe);
+            Ist("Aufgabe fehlt: Grund statt Ausnahme, nichts angelegt", fehlt != null && fehlt.Contains("gibt es nicht") && !AufgabeDa(name), fehlt ?? "null");
+
+            bool ci = string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase);
+            if (!ci || !Sammler.Quellen.Rechte.Erhoeht())
+            {
+                Console.WriteLine("         Selbststart-Probe laeuft ohne echte Aufgaben (nur in der CI erhoeht)");
+                return;
+            }
+            Console.WriteLine("         Selbststart-Probe laeuft mit echten Aufgaben unter " + name);
+            try
+            {
+                // Die Aufgabe wie aus 8.0: schtasks, erhoeht, ONLOGON, HIGHEST.
+                int rc = Lauf("schtasks.exe", "/Create /TN \"" + name + "\" /TR \"\\\"" + exe + "\\\"\" /SC ONLOGON /RL HIGHEST /F");
+                Ist("Grundmenge: 8.0-Aufgabe angelegt", rc == 0 && AufgabeDa(name), "Exit " + rc);
+                OhneRechteLoeschen(name);
+                Ist("Gegenprobe: ohne Administratorrechte laesst sich die 8.0-Aufgabe NICHT loeschen", AufgabeDa(name), "");
+
+                string fremdeExe = Scheduler.StartTaskErhoehtErneuern(name, exe + ".andere");
+                Ist("Aufgabe eines anderen Programms bleibt", fremdeExe != null && fremdeExe.Contains("nicht dieses Programm") && AufgabeXml(name).Contains("HighestAvailable"), fremdeExe ?? "null");
+
+                string grund = Scheduler.StartTaskErhoehtErneuern(name, exe);
+                string neu = AufgabeXml(name);
+                Ist("ersetzt, ohne Grund", grund == null, grund ?? "");
+                Ist("die neue Aufgabe startet ohne Administratorrechte", neu.Contains("<LogonTrigger>") && !neu.Contains("HighestAvailable"), "");
+                Ist("die neue Aufgabe startet dieselbe EXE (mit & im Pfad)", neu.Contains("Probe &amp; Co"), "");
+                Ist("der Ausloeser gilt nur fuer das eigene Konto", Regex.IsMatch(neu, @"<LogonTrigger>.*?<UserId>.+?</UserId>.*?</LogonTrigger>", RegexOptions.Singleline), "");
+                string nochmal = Scheduler.StartTaskErhoehtErneuern(name, exe);
+                Ist("ein zweiter Lauf fasst sie nicht mehr an", nochmal != null && nochmal.Contains("nicht mit Administratorrechten"), nochmal ?? "null");
+
+                OhneRechteLoeschen(name);
+                Ist("ohne Administratorrechte laesst sich die neue Aufgabe loeschen", !AufgabeDa(name), "");
+            }
+            finally { Lauf("schtasks.exe", "/Delete /TN \"" + name + "\" /F"); }
+            Ist("keine Probe-Aufgabe bleibt zurueck", !AufgabeDa(name), "");
+        }
+
+        /// <summary>
+        /// schtasks /Delete mit einem Token ohne Administratoren (runas /trustlevel:0x20000, ohne
+        /// Kennwort). runas kehrt sofort zurueck, deshalb bis 15 s auf die Marke des Aufrufs warten.
+        /// </summary>
+        static void OhneRechteLoeschen(string name)
+        {
+            string marke = Path.Combine(Path.GetTempPath(), name + "-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".cmd");
+            string fertig = marke + ".fertig";
+            File.WriteAllText(marke, "@echo off\r\nwhoami /groups > \"" + fertig + ".tmp\"\r\nschtasks /Delete /TN \"" + name + "\" /F >> \"" + fertig + ".tmp\" 2>&1\r\nmove /y \"" + fertig + ".tmp\" \"" + fertig + "\" >nul\r\n", Encoding.ASCII);
+            try
+            {
+                int rc = Lauf("runas.exe", "/trustlevel:0x20000 \"cmd.exe /c " + marke + "\"");
+                for (int i = 0; i < 60 && !File.Exists(fertig); i++) System.Threading.Thread.Sleep(250);
+                string aus = File.Exists(fertig) ? File.ReadAllText(fertig) : "";
+                // S-1-5-32-544 = Administratoren; "only" steht in der englischen Ausgabe fuer "nur zum Verweigern".
+                string admin = Regex.Match(aus, @"^.*S-1-5-32-544.*$", RegexOptions.Multiline).Value.Trim();
+                Ist("Aufruf ohne Administratorrechte ist gelaufen", aus.Length > 0 && admin.IndexOf("deny only", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "runas Exit " + rc + ", Administratoren: " + (admin.Length > 0 ? Regex.Replace(admin, @"\s+", " ") : "(keine Zeile)"));
+            }
+            finally
+            {
+                foreach (string f in new[] { marke, fertig, fertig + ".tmp" }) try { File.Delete(f); } catch { }
+            }
+        }
+
+        static bool AufgabeDa(string name) { return Lauf("schtasks.exe", "/Query /TN \"" + name + "\"") == 0; }
+
+        static string AufgabeXml(string name)
+        {
+            string aus;
+            Lauf("schtasks.exe", "/Query /TN \"" + name + "\" /XML", out aus);
+            return aus ?? "";
+        }
+
+        static int Lauf(string datei, string argumente) { string aus; return Lauf(datei, argumente, out aus); }
+
+        static int Lauf(string datei, string argumente, out string ausgabe)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo(datei, argumente)
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using (var p = System.Diagnostics.Process.Start(psi))
+            {
+                p.ErrorDataReceived += delegate { };
+                p.BeginErrorReadLine();
+                ausgabe = p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                return p.ExitCode;
+            }
         }
 
         // ---- (a) Sicherheitsbeschreibung der Pipe ----------------------------------------

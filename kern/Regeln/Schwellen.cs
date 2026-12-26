@@ -10,10 +10,17 @@ namespace WartungsToolbox.Kern.Regeln
     /// </summary>
     public static class Schwellen
     {
-        // Speicherplatz (v7)
+        // Alle Bereiche
+        public const int AnlaufMinuten = 10;       // Wahl, gemessen an 90 Laeufen (03.11. bis 26.12.2026): Code 18 und Code 43 in Minute 1, spaeter im selben Start weg; bis dahin kein Urteil ueber Geraete und Netz
+
+        // Speicherplatz (v7). Der Anteil allein sagt bei grossen Laufwerken nichts: 319 GB frei von
+        // 3.726 GB sind 9 %, und Windows fehlt dort nichts (59 falsche "bad" beim Betreiber). Deshalb
+        // zaehlt der Anteil nur, solange auch die absolute Zahl klein ist (seit 8.4).
         public const double PlatzBadPct = 10;
         public const double PlatzBadGb = 10;
         public const double PlatzWarnPct = 20;
+        public const double PlatzBadGenugGb = 50;   // Wahl: ab 50 GB frei ist ein kleiner Anteil kein "bad" mehr
+        public const double PlatzWarnGenugGb = 100; // Wahl: ab 100 GB frei ist ein kleiner Anteil gar kein Befund mehr
         public const long PapierkorbWarnBytes = 1L << 30;  // Wahl (M4-Entwurf 2.4): ab 1 GB im Papierkorb ein warn-Befund mit speicher.papierkorb.leeren, darunter nur die Zahl
 
         // Datentraeger
@@ -33,6 +40,7 @@ namespace WartungsToolbox.Kern.Regeln
         public const int StromverlustWarn = 3;     // Wahl
         public const int ProgrammabsturzTage = 30; // Wahl
         public const int ProgrammabsturzWarn = 3;  // Wahl: dasselbe Programm dreimal
+        public const int WindowsModulProgramme = 2; // Wahl: erst wenn dasselbe Windows-Modul in zwei verschiedenen Programmen abstuerzt, spricht das fuer beschaedigte Windows-Dateien
         public const int WheaFatalBad = 1;         // Wahl (Level 2 = schwerwiegend)
         public const int WheaKorrigierbarWarn = 10;// Wahl (Level 3 = behoben)
         public const int WheaKorrigierbarTage = 30;// Wahl (Konzept 4.3: "Level 3 >= 10 in 30 Tagen")

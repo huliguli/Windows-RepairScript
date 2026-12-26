@@ -268,12 +268,11 @@ namespace WartungsToolbox.Proben
             h.Ist("Detail nennt ntdll als Opfer, nicht Ursache", b.Detail.Any(d => d.Contains("ntdll") && d.Contains("Opfer")));
             h.Ist("Detail nennt abgeschaltete Fehlerberichte", b.Detail.Any(d => d.Contains("Fehlerberichte")));
             h.Ist("Detail zählt den Hänger (1002) dazu", b.Detail.Any(d => d.Contains("eingefroren")));
-            h.Ist("Rat nennt Systemdateien (Windows-Modul beteiligt)", b.Rat != null && b.Rat.Contains("Systemdateien"));
-            // M4 (docs/M4-ENTWURF.md, Abschnitt 2.4): ein Windows-Modul im Absturz (ntdll.dll aus
-            // C:\WINDOWS\SYSTEM32) haengt die Reparatur der Windows-Dateien an, ein Treibermodul nicht.
-            h.Ist("Windows-Modul beteiligt: Maßnahme dateien.reparieren, sonst nichts", b.Massnahmen.SequenceEqual(new[] { Stabilitaet.MDateienReparieren }) && b.Parameter.Count == 0, string.Join(",", b.Massnahmen));
+            // Seit 8.4 haengt ntdll.dll allein keine Reparatur mehr an: dort endet fast jeder Programm-
+            // fehler, und die Reparatur fand beim Betreiber viermal nichts (EinordnungProben, Gruppe e).
+            h.Ist("ntdll als einziges Windows-Modul: keine Maßnahme, kein Parameter", b.Massnahmen.Count == 0 && b.Parameter.Count == 0, string.Join(",", b.Massnahmen));
             h.Ist("Konstanten tragen die Katalog-Kennungen", Stabilitaet.MDateienReparieren == "dateien.reparieren" && Stabilitaet.MSpeichertestPlanen == "stabilitaet.speichertest.planen");
-            h.Ist("Rat nennt die Maßnahme an der Karte (DISM und SFC), nicht mehr den Werkzeugkasten", b.Rat.Contains("Maßnahme an dieser Karte") && b.Rat.Contains("DISM") && !b.Rat.Contains("Werkzeugkasten"), b.Rat);
+            h.Ist("Rat verspricht keine Maßnahme, die nicht an der Karte steht", !b.Rat.Contains("Maßnahme an dieser Karte") && !b.Rat.Contains("Werkzeugkasten"), b.Rat);
             h.Ist("Satz nennt den Programmnamen in deutschen Anführungszeichen", b.Satz.Contains("„beispiel.exe“") || b.Satz.Contains("„Beispiel.exe“"));
             h.Ist("Gegenprobe: kein Befund für zwei.exe (nur 2 Abstürze)", Harness.Einer(erg, "stabilitaet.programmabsturz.zwei.exe") == null);
             var d = Harness.Einer(erg, "stabilitaet.programmabsturz.drei.exe");
@@ -295,7 +294,7 @@ namespace WartungsToolbox.Proben
             h.Ist("WindowsModul: C:\\Program Files\\Beispiel\\beispiel.exe => nein", !Stabilitaet.WindowsModul("C:\\Program Files\\Beispiel\\beispiel.exe"));
             h.Ist("WindowsModul: C:\\Spiel\\System32\\x.dll (fremder Ordner namens System32) => nein", !Stabilitaet.WindowsModul("C:\\Spiel\\System32\\x.dll"));
             h.Ist("WindowsModul: null und leer => nein", !Stabilitaet.WindowsModul(null) && !Stabilitaet.WindowsModul(""));
-            h.Ist("Rat bei ntdll (Opfer-Modul) sagt 'meist Opfer' und 'schließt eine Beschädigung ... aus', nicht 'da ein Windows-Modul beteiligt ist'", b.Rat.Contains("meist Opfer") && b.Rat.Contains("schließt eine Beschädigung") && !b.Rat.Contains("da ein Windows-Modul beteiligt ist"), b.Rat);
+            h.Ist("Rat bei ntdll (Opfer-Modul) sagt 'meist Opfer' und dass eine Reparatur hier nicht hilft", b.Rat.Contains("meist Opfer") && b.Rat.Contains("hilft hier nicht"), b.Rat);
             h.Ist("Detail: ntdll als Windows-Modul MIT Pfad (der Pfad entscheidet)", b.Detail.Any(z => z.Contains("Opfer, nicht Ursache, C:\\WINDOWS\\SYSTEM32\\ntdll.dll")), string.Join(" | ", b.Detail));
             // Gegenprobe (Nachbesserung 18.09.2026): ntdll.dll OHNE ModulePath => der Name allein setzt keine
             // Kennung (Vertrag M4 2.4 bindet dateien.reparieren an den Pfad), Detail sagt 'Pfad nicht überliefert'.
@@ -320,11 +319,19 @@ namespace WartungsToolbox.Proben
             }
             var ohne = Harness.Einer(h.Pruefen(s), "stabilitaet.programmabsturz.beispiel.exe");
             h.Ist("Gegenprobe: ohne Windows-Modul keine Maßnahme und kein Systemdateien-Rat", ohne != null && ohne.Massnahmen.Count == 0 && !ohne.Rat.Contains("Systemdateien"), ohne == null ? "null" : ohne.Rat);
-            // Gegenprobe: derselbe Fremdname, aber Pfad unter SysWOW64 => wieder Maßnahme (der Pfad entscheidet, nicht der Name).
+            // Gegenprobe: derselbe Fremdname, aber Pfad unter SysWOW64 => Windows-Modul (der Pfad entscheidet,
+            // nicht der Name); die Maßnahme kommt erst, wenn ein zweites Programm darin abstürzt.
             foreach (var x in s.Ereignisse.Von("Application Error", 1000).Where(x => (x.Feld("ModuleName") ?? "") == "fremd.dll"))
                 x.Felder["ModulePath"] = "C:\\Windows\\SysWOW64\\fremd.dll";
             var mit = Harness.Einer(h.Pruefen(s), "stabilitaet.programmabsturz.beispiel.exe");
-            h.Ist("Gegenprobe: Modul unter SysWOW64 => dateien.reparieren, Detail nennt das Windows-Modul", mit != null && mit.Massnahmen.Contains(Stabilitaet.MDateienReparieren) && mit.Detail.Any(z => z.Contains("(Windows-Modul, C:\\Windows\\SysWOW64\\fremd.dll)")), mit == null ? "null" : string.Join(" | ", mit.Detail));
+            h.Ist("Gegenprobe: Modul unter SysWOW64, ein Programm => keine Maßnahme, Detail nennt das Windows-Modul", mit != null && mit.Massnahmen.Count == 0 && mit.Detail.Any(z => z.Contains("(Windows-Modul, C:\\Windows\\SysWOW64\\fremd.dll)")), mit == null ? "null" : string.Join(" | ", mit.Detail));
+            foreach (var x in s.Ereignisse.Von("Application Error", 1000).Where(x => x.Feld("AppName") == "zwei.exe").Take(1))
+            {
+                x.Felder["ModuleName"] = "fremd.dll";
+                x.Felder["ModulePath"] = "C:\\Windows\\SysWOW64\\fremd.dll";
+            }
+            var zweites = Harness.Einer(h.Pruefen(s), "stabilitaet.programmabsturz.beispiel.exe");
+            h.Ist("zwei.exe stürzt einmal im selben Modul ab => dateien.reparieren, Rat nennt DISM und SFC", zweites != null && zweites.Massnahmen.SequenceEqual(new[] { Stabilitaet.MDateienReparieren }) && zweites.Rat.Contains("DISM und SFC"), zweites == null ? "null" : zweites.Rat);
         }
 
         static void ProgrammabsturzUnbekannt(Harness h, List<Befund> alle)

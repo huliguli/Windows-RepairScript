@@ -772,6 +772,7 @@ namespace WartungsToolbox.Kern.Regeln
                     + (vor.HasValue ? ", zuletzt " + Text.Vor(vor.Value) : "") + ", weil der Speicher für Schattenkopien nicht reichte.",
                 "Schaffen Sie Platz auf dem Laufwerk und vergrößern Sie den Speicher für Wiederherstellungspunkte („Systemsteuerung > System > Computerschutz > Konfigurieren“); die Obergrenze gilt auch für die Zeitpunktwiederherstellung.",
                 "Volsnap 25/36 (Protokoll System)", Messwert.Von(verloren.Count, "Verluste", "0"));
+            b.Abhaken = Einordnung.Kennung(b.Schluessel, letzter.ZeitUtc);
             foreach (var x in verloren.Take(5))
                 b.Detail.Add((x.ZeitUtc ?? "?") + " Volsnap " + x.Id + (x.Id == 25 ? " (Speicher wuchs nicht rechtzeitig)" : " (Obergrenze erreicht)") + (x.Feld("VolumeName") != null ? ", Laufwerk " + x.Feld("VolumeName") : ""));
             if (ctx.S.Systemschutz.SchattenBelegt.HasValue)

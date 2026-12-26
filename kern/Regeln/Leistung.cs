@@ -333,6 +333,7 @@ namespace WartungsToolbox.Kern.Regeln
             {
                 Bereich = Bereich.Leistung,
                 Schluessel = "leistung.autostart.anzahl",
+                Abhaken = Einordnung.Kennung("leistung.autostart.anzahl", Einordnung.Bis(n)),
                 Zustand = zustand,
                 Messwert = Messwert.Von(n, "aktive Fremd-Autostarts" + (untergrenze ? " (Untergrenze)" : obergrenze ? " (Obergrenze)" : ""), "> " + Schwellen.AutostartsWarn + " warn"),
                 Quelle = "Run, Startup-Ordner, StartupApproved, Schedule.Service, Win32_Service, Signierer",

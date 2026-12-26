@@ -25,7 +25,7 @@ bewertet die Messwerte nach dokumentierten Grenzen:
 | --- | --- |
 | Sicherheit | Virenschutz (auch Fremdprogramme), Erkennungsdaten, letzter Scan, Firewall je Netz (eingehend und ausgehend), Benutzerkontensteuerung, SmartScreen, Secure Boot, Konten ohne Kennwort |
 | Zustand der Festplatten | Selbstdiagnose des Laufwerks, bei NVMe das Gesundheitsprotokoll (Reserve, Verbrauch, Medienfehler), Temperatur gegen die Grenzen des Herstellers, TRIM, Dateisystem-Zustand, Fehlermeldungen der letzten 90 Tage |
-| Freier Speicherplatz | frei und gesamt je Laufwerk, Größe des Papierkorbs (ab 1 GB ein Hinweis mit Maßnahme) |
+| Freier Speicherplatz | frei und gesamt je Laufwerk (Warnung unter 20 % bei weniger als 100 GB, Problem unter 10 % bei weniger als 50 GB und immer unter 10 GB), Größe des Papierkorbs (ab 1 GB ein Hinweis mit Maßnahme) |
 | Stabilität | Blauschirme mit Fehlercode, Stromausfälle, Programmabstürze je Programm, Hardwarefehler, alles aus dem Ereignisprotokoll der letzten 90 Tage |
 | Windows-Updates | ausstehender Neustart, fehlgeschlagene Updates mit Fehlercode, Updates, die sich immer wieder installieren, Alter des letzten Sicherheitsupdates, ausgeblendete Updates |
 | Geräte und Treiber | jedes Gerät mit Problemcode, eingestuft in Defekt, vorübergehend oder gewollt; Treiberversion und -datum |
@@ -34,7 +34,15 @@ bewertet die Messwerte nach dokumentierten Grenzen:
 
 **Fragen statt handeln.** Ist etwas abgeschaltet, das Absicht sein kann (ein Gerät, ein
 Dienst), fragt das Programm einmal und merkt sich die Antwort. Es repariert nichts, was der
-Nutzer selbst so eingerichtet hat.
+Nutzer selbst so eingerichtet hat. „Noch einmal fragen“ nimmt die Antwort zurück.
+
+**Nicht mehr melden** (seit 8.4): Was der Nutzer kennt und so lassen will, hakt er an der Karte
+ab. Der Punkt zählt dann nicht mehr und steht gesammelt am Ende des Ergebnisses, dort mit „Wieder
+melden“. Kommt ein neuer Vorfall dazu oder wird es deutlich mehr, meldet er sich von selbst. Ein
+volles Laufwerk und ein abgeschalteter Schutz lassen sich nicht abhaken.
+
+**Kurz nach dem Einschalten** (bis 10 Minuten) sind manche Geräte und das Netz noch nicht bereit.
+Was dabei auffällt, steht als „nicht feststellbar“ da; die Startseite misst danach ein zweites Mal.
 
 **Tiefenprüfung** (auf Wunsch, 5 bis 10 Minuten): lässt Windows seine eigenen Dateien und
 Bausteine durchsehen. Meldet nur, repariert nichts.

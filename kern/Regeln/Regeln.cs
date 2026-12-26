@@ -31,6 +31,7 @@ namespace WartungsToolbox.Kern.Regeln
                 Netz.Pruefen(ctx),
             };
             foreach (var b in liste)
+            {
                 foreach (var f in b.Befunde)
                 {
                     if (f.Bereich == null) f.Bereich = b.Bereich;
@@ -39,6 +40,8 @@ namespace WartungsToolbox.Kern.Regeln
                     if (f.Massnahmen == null) f.Massnahmen = new List<string>();
                     if (f.Parameter == null) f.Parameter = new Dictionary<string, string>();
                 }
+                Einordnung.Anwenden(ctx, b);
+            }
             return liste;
         }
 
@@ -81,6 +84,21 @@ namespace WartungsToolbox.Kern.Regeln
             if (!t.HasValue) throw new ArgumentException("Systembild ohne lesbare Aufzeichnungszeit (aufgezeichnet)");
             Jetzt = t.Value;
         }
+
+        /// <summary>Minuten seit dem Start von Windows; null, wenn der Start nicht gelesen wurde oder in der Zukunft liegt (Uhr verstellt).</summary>
+        public double? MinutenSeitStart
+        {
+            get
+            {
+                var t = Zeit.Lesen(S.Windows == null ? null : S.Windows.LetzterStartUtc);
+                if (!t.HasValue) return null;
+                double min = (Jetzt - t.Value).TotalMinutes;
+                return min >= 0 ? min : (double?)null;
+            }
+        }
+
+        /// <summary>Kurz nach dem Start: Geraete und Netz haben noch kein Urteil (Einordnung.Anlauf). Ohne Startzeit false.</summary>
+        public bool ImAnlauf { get { var m = MinutenSeitStart; return m.HasValue && m.Value < Schwellen.AnlaufMinuten; } }
 
         public double? TageSeit(string isoUtc)
         {

@@ -244,6 +244,8 @@ namespace WartungsToolbox.Kern.Regeln
                     Rat = RatJeKlasse(klassen),
                     Detail = detail,
                     Massnahmen = massnahmen,
+                    // Abgehakt gilt fuer genau diesen letzten Absturz; der naechste meldet sich wieder.
+                    Abhaken = Einordnung.Kennung("stabilitaet.blauschirm", blauschirme.Max(x => x.ZeitUtc)),
                 });
             }
 
@@ -299,6 +301,7 @@ namespace WartungsToolbox.Kern.Regeln
                         ? "Netzteil, Steckdosenleiste und Kabel prüfen; friert der PC vorher ein, deutet das auf Treiber oder Hardware (Temperatur, Arbeitsspeicher) hin."
                         : null,
                     Detail = detail,
+                    Abhaken = Einordnung.Kennung("stabilitaet.stromverlust", kurz.Max(x => x.ZeitUtc)),
                 });
             }
             else
@@ -389,6 +392,15 @@ namespace WartungsToolbox.Kern.Regeln
             DefenderEngine(e, defender);
             Unbekannt(e, platzhalter);
 
+            // In wie vielen VERSCHIEDENEN Programmen ist ein Windows-Modul abgestuerzt? Ein Programm
+            // allein belegt keine beschaedigte Windows-Datei (gemessen: ArmouryCrate in combase.dll,
+            // die angebotene Reparatur lief viermal und fand nichts); zwei sind ein Hinweis. ntdll,
+            // kernelbase und kernel32 zaehlen nie, dort endet fast jeder Programmfehler.
+            var programmeJeModul = abstuerze.Except(platzhalter)
+                .Where(x => WindowsModul(ModulPfad(x)) && !IstOpferModul(ModulName(x)))
+                .GroupBy(x => ModulName(x).ToLowerInvariant())
+                .ToDictionary(m => m.Key, m => m.Select(x => AppName(x).ToLowerInvariant()).Distinct().Count());
+
             var gruppen = abstuerze.Except(defender).Except(platzhalter)
                 .GroupBy(x => AppName(x).ToLowerInvariant()).Where(g => g.Count() >= Schwellen.ProgrammabsturzWarn);
             foreach (var g in gruppen.OrderByDescending(g => g.Count()))
@@ -399,15 +411,19 @@ namespace WartungsToolbox.Kern.Regeln
                 var treiberModule = new List<string>();
                 var opferModule = new List<string>();
                 bool windowsModul = false;
+                // Reparieren lohnt nur mit einem Beleg gegen Windows selbst: das Programm gehoert zu
+                // Windows, oder dasselbe Windows-Modul stuerzt auch in einem anderen Programm ab.
+                bool vonWindows = g.Any(x => WindowsModul(x.Feld("AppPath") ?? x.Feld("10") ?? ""));
+                bool reparieren = vonWindows;
+                string windowsName = null;
                 foreach (var m in module)
                 {
                     string zeile = "Modul " + m.Key + ": " + Text.Mal(m.Count());
                     string ml = m.Key.ToLowerInvariant();
                     string pfad = m.Select(x => x.Feld("ModulePath") ?? x.Feld("11")).FirstOrDefault(p => !string.IsNullOrEmpty(p)) ?? "";
-                    // ntdll/kernelbase/kernel32 sind laut Doku Opfer des Programms, nicht Ursache; der
-                    // Name liefert nur diesen Zusatztext. Die Kennung dateien.reparieren haengt allein
-                    // am Pfad (WindowsModul, Vertrag M4 2.4): ohne Pfad oder mit fremdem Pfad keine.
-                    bool opferName = ml.StartsWith("ntdll") || ml.StartsWith("kernelbase") || ml.StartsWith("kernel32");
+                    // ntdll/kernelbase/kernel32 sind laut Doku Opfer des Programms, nicht Ursache. Ob ein
+                    // Modul zu Windows gehoert, sagt allein der Pfad (WindowsModul, Vertrag M4 2.4).
+                    bool opferName = IstOpferModul(ml);
                     // Treiberordner VOR dem System32-Test: der DriverStore liegt unter System32, und
                     // SFC/DISM pruefen Fremdtreiberpakete nicht (gemessen: nvml.dll von NVIDIA).
                     if (IstTreiberpfad(pfad)) { zeile += " (Treibermodul, " + pfad + ")"; treiberModule.Add(m.Key); }
@@ -415,7 +431,18 @@ namespace WartungsToolbox.Kern.Regeln
                     {
                         zeile += opferName ? " (Windows-Modul: Opfer, nicht Ursache, " + pfad + ")" : " (Windows-Modul, " + pfad + ")";
                         windowsModul = true;
+                        int programme;
                         if (opferName) opferModule.Add(m.Key);
+                        else
+                        {
+                            if (windowsName == null) windowsName = m.Key;
+                            if (programmeJeModul.TryGetValue(ml, out programme) && programme >= Schwellen.WindowsModulProgramme)
+                            {
+                                reparieren = true;
+                                windowsName = m.Key;
+                                zeile += ", abgestürzt in " + programme + " verschiedenen Programmen";
+                            }
+                        }
                     }
                     else if (pfad.Length == 0) zeile += opferName ? " (Pfad nicht überliefert; ohne Pfad gilt es nicht als Windows-Modul)" : " (Pfad nicht überliefert)";
                     else if (opferName) zeile += " (Pfad " + pfad + " liegt nicht im Windows-Ordner; kein Windows-Modul)";
@@ -429,19 +456,22 @@ namespace WartungsToolbox.Kern.Regeln
                 if (s.Sicherheit != null && s.Sicherheit.WerDeaktiviert == true)
                     detail.Add("Fehlerberichte (Windows Error Reporting) sind auf diesem PC abgeschaltet: Berichte 1001/1002 fehlen deshalb, die Abstürze selbst nicht.");
 
-                // Ein Windows-Modul im Absturz (Pfad unter System32/SysWOW64) haengt die Reparatur der
-                // Windows-Dateien an (Stufe 3, DISM RestoreHealth und SFC); ein Treiberpaket des
-                // Herstellers deckt sie nicht ab. Bei ntdll/kernelbase/kernel32 sagt der Rat ehrlich,
-                // dass das Modul meist Opfer ist und die Reparatur nur eine Beschaedigung ausschliesst.
-                string windowsRat = opferModule.Count > 0
-                    ? "Das Windows-Modul „" + opferModule[0] + "“ ist dabei meist Opfer des Programms, nicht die Ursache; die Reparatur der Systemdateien (Maßnahme an dieser Karte: DISM und SFC) schließt eine Beschädigung von Windows aus, ersetzt aber kein Programm-Update."
-                    : "Da ein Windows-Modul beteiligt ist, zusätzlich die Systemdateien reparieren lassen (Maßnahme an dieser Karte: DISM und SFC).";
+                // Die Reparatur der Windows-Dateien (Stufe 3, DISM RestoreHealth und SFC) steht nur an der
+                // Karte, wenn etwas gegen Windows selbst spricht (reparieren); sonst sagt der Rat, warum
+                // sie hier nichts bringt. Ein Treiberpaket des Herstellers deckt sie nie ab.
+                string windowsRat = vonWindows
+                    ? "„" + app + "“ gehört zu Windows und lässt sich nicht einzeln neu installieren: zuerst Windows Update ausführen, dann die Systemdateien reparieren lassen (Maßnahme an dieser Karte: DISM und SFC)."
+                    : reparieren
+                    ? "Hier spricht etwas für beschädigte Windows-Dateien" + (windowsName != null ? " („" + windowsName + "“)" : "") + ": zusätzlich die Systemdateien reparieren lassen (Maßnahme an dieser Karte: DISM und SFC)."
+                    : opferModule.Count > 0 && windowsName == null
+                        ? "Das Windows-Modul „" + opferModule[0] + "“ ist dabei meist Opfer des Programms, nicht die Ursache; eine Reparatur von Windows hilft hier nicht."
+                        : "Der Absturz endet im Windows-Modul „" + windowsName + "“, aber kein zweites Programm stürzt darin ab; das spricht gegen einen Schaden an Windows, eine Reparatur von Windows hilft hier nicht.";
                 string rat;
                 if (treiberModule.Count > 0)
                     rat = "Das abgestürzte Modul „" + treiberModule[0] + "“ ist ein Gerätetreiber: den Treiber des Herstellers aktualisieren oder neu installieren, danach das Programm aktualisieren. SFC und DISM prüfen Treiberpakete des Herstellers nicht."
                         + (windowsModul ? " " + windowsRat : "");
                 else if (windowsModul)
-                    rat = "Das Programm aktualisieren oder neu installieren. " + windowsRat;
+                    rat = vonWindows ? windowsRat : "Das Programm aktualisieren oder neu installieren. " + windowsRat;
                 else
                     rat = "Das Programm aktualisieren oder neu installieren; hilft das nicht, beim Hersteller nach dem Fehler fragen (Modul und Ausnahmecode stehen in den Einzelheiten).";
 
@@ -456,8 +486,9 @@ namespace WartungsToolbox.Kern.Regeln
                     Satz = "„" + app + "“ ist in den letzten " + Schwellen.ProgrammabsturzTage + " Tagen " + Text.Mal(g.Count()) + " abgestürzt, ab " + Schwellen.ProgrammabsturzWarn + "-mal gilt das als Muster.",
                     Rat = rat,
                     Detail = detail,
+                    Abhaken = Einordnung.Kennung("stabilitaet.programmabsturz." + app.ToLowerInvariant(), Einordnung.Bis(g.Count())),
                 };
-                if (windowsModul) b.Massnahmen.Add(MDateienReparieren);
+                if (windowsModul && reparieren) b.Massnahmen.Add(MDateienReparieren);
                 e.Befunde.Add(b);
             }
         }
@@ -476,6 +507,15 @@ namespace WartungsToolbox.Kern.Regeln
         }
 
         static string AppName(Ereignis x) { return x.Feld("AppName") ?? x.Feld("0") ?? "?"; }
+        static string ModulName(Ereignis x) { return x.Feld("ModuleName") ?? x.Feld("3") ?? "?"; }
+        static string ModulPfad(Ereignis x) { return x.Feld("ModulePath") ?? x.Feld("11") ?? ""; }
+
+        /// <summary>ntdll, kernelbase, kernel32: dort endet fast jeder Programmfehler, das Modul ist nicht die Ursache.</summary>
+        static bool IstOpferModul(string name)
+        {
+            string n = (name ?? "").ToLowerInvariant();
+            return n.StartsWith("ntdll", StringComparison.Ordinal) || n.StartsWith("kernelbase", StringComparison.Ordinal) || n.StartsWith("kernel32", StringComparison.Ordinal);
+        }
 
         /// <summary>bad_module_info / unknown: Windows kennt das abgestuerzte Programm nicht (gemessen 05.09.2026). Kein Programmname, kein Neuinstallations-Rat.</summary>
         static bool IstPlatzhalter(string name)

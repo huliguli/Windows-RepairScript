@@ -51,6 +51,10 @@ namespace WartungsToolbox
     {
         Thread _flowThread;
         Thread _glanceThread;
+        // Beginn des laufenden Hauptwegs, für die Dauer im Verlauf (bis 8.3 stand dort immer 0 s).
+        DateTime _flowBeginnUtc;
+        // Einmaliger zweiter Blick nach dem Anlauf von Windows (ZweitenBlickPlanen); null = keiner geplant.
+        System.Threading.Timer _zweiterBlick;
         volatile bool _flowCancel;
 
         // Der Ausführer, bei dem gerade ein Plan des Hauptwegs läuft (für den Abbruch);
@@ -198,6 +202,7 @@ namespace WartungsToolbox
             _flowCancel = false;
             AppLog.Info("Prüfung gestartet.");
             _flowThread = new Thread(CheckWorker) { IsBackground = true, Name = "pruefen" };
+            _flowBeginnUtc = DateTime.UtcNow;
             _flowThread.Start();
         }
 
@@ -385,6 +390,7 @@ namespace WartungsToolbox
             _flowCancel = false;
             AppLog.Info("Ergänzung mit Administratorrechten gestartet.");
             _flowThread = new Thread(ErgaenzenWorker) { IsBackground = true, Name = "ergaenzen" };
+            _flowBeginnUtc = DateTime.UtcNow;
             _flowThread.Start();
         }
 
@@ -434,12 +440,21 @@ namespace WartungsToolbox
         /// Start): nur die schreiben _bild, _ergebnisse und _protokoll. Suchläufe, Werkzeuge
         /// und die geplante Wartung fassen nichts davon an; sie über StartAbgelehnt als Grund
         /// zu nehmen, ließ die Antwort bis zur nächsten Prüfung unbeantwortbar (B12).
+        ///
+        /// Seit 8.4 derselbe Weg fürs Abhaken („Nicht mehr melden“, wert absicht unter der
+        /// Kennung des Befunds) und fürs Zurücknehmen (wert melden: die Antwort wird vergessen,
+        /// der Befund oder die Frage erscheint wieder). Beides gilt nur für Kennungen, die ein
+        /// Befund des jetzigen Ergebnisses trägt: was die Regeln nicht abhakbar machen, lässt
+        /// sich auch mit einer erfundenen Kennung nicht zum Schweigen bringen.
         /// </summary>
         void Antwort(string frageId, string wert)
         {
+            bool melden = wert == Entscheidungen.Melden;
+            bool abhaken = frageId != null && frageId.StartsWith(Einordnung.Praefix, StringComparison.Ordinal);
+            bool bekannt = !(melden || abhaken) || Alle.AlleBefunde(_ergebnisse).Any(b => b.Abhaken == frageId);
             // Nie still verwerfen: die Oberfläche hat die Knöpfe schon gesperrt und wartet.
-            if (string.IsNullOrEmpty(frageId) || _bild == null
-                || (wert != Entscheidungen.Absicht && wert != Entscheidungen.Reparieren))
+            if (string.IsNullOrEmpty(frageId) || _bild == null || !bekannt || (abhaken && wert == Entscheidungen.Reparieren)
+                || (wert != Entscheidungen.Absicht && wert != Entscheidungen.Reparieren && !melden))
             {
                 AppLog.Warn("Antwort verworfen: " + frageId + " = " + wert + (_bild == null ? " (kein Systembild)" : ""));
                 UiPost(new { type = "flowError", message = "Die Antwort ließ sich keiner Prüfung zuordnen. Bitte prüfen Sie den PC noch einmal und antworten Sie dann." });
@@ -462,12 +477,15 @@ namespace WartungsToolbox
             bool gespeichert = false;
             try
             {
-                Entscheidungen.Setze(frageId, wert, Zeit.Utc(DateTime.UtcNow));
+                if (melden) Entscheidungen.Vergiss(frageId);
+                else Entscheidungen.Setze(frageId, wert, Zeit.Utc(DateTime.UtcNow));
                 Entscheidungen.Speichern();
                 gespeichert = true;
                 if (_protokoll != null)
                     _protokoll.Schreibe(Protokoll.Host, Protokoll.AntwortArt, frageId,
-                        wert == Entscheidungen.Absicht ? "Sie haben bestätigt: so gewollt" : "Sie möchten das reparieren lassen", new { wert });
+                        melden ? "Sie möchten das wieder gemeldet bekommen"
+                        : abhaken ? "Sie haben das abgehakt: nicht mehr melden, solange sich nichts ändert"
+                        : wert == Entscheidungen.Absicht ? "Sie haben bestätigt: so gewollt" : "Sie möchten das reparieren lassen", new { wert });
                 AppLog.Info("Antwort gemerkt: " + frageId + " = " + wert);
                 _ergebnisse = Alle.Pruefen(_bild, Entscheidungen);
                 PublishResult("answer");
@@ -515,6 +533,7 @@ namespace WartungsToolbox
             // UAC-Dialog „Nein“, gilt das letzte Ergebnis weiter (DeepWorker räumt erst danach).
             AppLog.Info("Tiefenprüfung gestartet.");
             _flowThread = new Thread(DeepWorker) { IsBackground = true, Name = "tiefenpruefung" };
+            _flowBeginnUtc = DateTime.UtcNow;
             _flowThread.Start();
         }
 
@@ -591,6 +610,7 @@ namespace WartungsToolbox
             // UAC-Dialog gilt weiter, was die Tiefenprüfung fand. EvaluateFiles räumt selbst.
             AppLog.Info("Reparatur gestartet.");
             _flowThread = new Thread(FixWorker) { IsBackground = true, Name = "beheben" };
+            _flowBeginnUtc = DateTime.UtcNow;
             _flowThread.Start();
         }
 
@@ -824,6 +844,7 @@ namespace WartungsToolbox
             AppLog.Info("Maßnahme „" + m.Titel + "“ (" + m.Kennung + ", Stufe " + m.Stufe + (m.Stufe >= Massnahme.StufeUnumkehrbar ? ", bestätigt" : "") + ") gestartet, Befund " + b.Schluessel + ".");
             Massnahme fm = m; Befund fb = b; Dictionary<string, string> fp = parameter; bool fbest = bestaetigt;
             _flowThread = new Thread(delegate () { MassnahmeWorker(fm, fb, fp, fbest); }) { IsBackground = true, Name = "massnahme" };
+            _flowBeginnUtc = DateTime.UtcNow;
             _flowThread.Start();
         }
 
@@ -929,6 +950,7 @@ namespace WartungsToolbox
             AppLog.Info("Rückweg gestartet: Sicherung " + name + (hin != null ? " (" + hin.Kennung + ")" : "") + ".");
             string fname = name; Massnahme fhin = hin;
             _flowThread = new Thread(delegate () { RueckwegWorker(fname, fhin); }) { IsBackground = true, Name = "rueckweg" };
+            _flowBeginnUtc = DateTime.UtcNow;
             _flowThread.Start();
         }
 
@@ -1693,8 +1715,12 @@ namespace WartungsToolbox
                 summary = b.Fehlend.Count > 0 ? "Ließ sich nicht prüfen: " + string.Join(", ", b.Fehlend) : "Ließ sich nicht prüfen.";
             else
             {
-                var info = b.Befunde.FirstOrDefault(x => x.Zustand == Zustand.Ok || x.Zustand == Zustand.Absicht);
-                summary = info != null ? info.Satz : "Nichts Auffälliges gefunden.";
+                // Ein unauffälliger Befund erklärt den Bereich besser als ein abgehakter; dass etwas
+                // abgehakt ist, steht trotzdem dabei, sonst hieße „in Ordnung“ mehr, als es ist.
+                var info = b.Befunde.FirstOrDefault(x => x.Zustand == Zustand.Ok) ?? b.Befunde.FirstOrDefault(x => x.Zustand == Zustand.Absicht && !Einordnung.IstAbgehakt(x));
+                int abgehakt = b.Befunde.Count(Einordnung.IstAbgehakt);
+                summary = (info != null ? info.Satz : abgehakt > 0 ? "Sonst nichts Auffälliges gefunden." : "Nichts Auffälliges gefunden.")
+                          + (abgehakt == 0 ? "" : abgehakt == 1 ? " Einen Punkt haben Sie abgehakt." : " " + abgehakt + " Punkte haben Sie abgehakt.");
             }
             string advice = probleme.Select(p => p.Rat).FirstOrDefault(r => !string.IsNullOrEmpty(r));
             // Eine offene Frage ist kein Problem, aber auch nicht „in Ordnung“: die Plakette
@@ -1707,7 +1733,7 @@ namespace WartungsToolbox
                 state = state,
                 summary = summary,
                 advice = advice,
-                detail = string.Join("\n", b.Befunde.Where(x => x.Zustand != Zustand.Ok || x.Frage != null).Select(x => x.Titel + ": " + x.Satz).Concat(b.Fehlend.Select(f => "Nicht geprüft: " + f))),
+                detail = string.Join("\n", b.Befunde.Where(x => x.Zustand != Zustand.Ok || x.Frage != null).Select(x => x.Titel + (Einordnung.IstAbgehakt(x) ? " (abgehakt)" : "") + ": " + x.Satz).Concat(b.Fehlend.Select(f => "Nicht geprüft: " + f))),
                 canFix = b.Bereich == Bereich.Speicherplatz && b.Zustand != Zustand.Ok && b.Zustand != Zustand.Unknown,
                 probleme = probleme.Count,
                 fragen = fragen.Count,
@@ -1731,6 +1757,9 @@ namespace WartungsToolbox
                 detail = f.Detail.ToArray(),
                 massnahmen = f.Massnahmen.ToArray(),
                 frage = f.Frage == null ? null : new { id = f.Frage.Id, text = f.Frage.Text, ja = f.Frage.Ja, nein = f.Frage.Nein },
+                // Kennung zum Abhaken (null = nicht abhakbar) und ob der Punkt gerade abgehakt ist.
+                abhaken = f.Abhaken,
+                abgehakt = Einordnung.IstAbgehakt(f),
             };
         }
 
@@ -1780,7 +1809,7 @@ namespace WartungsToolbox
                 if (!massnahme)
                     History.Add(mode == "fix" ? "Wartung" : (mode == "deep" ? "Tiefenprüfung" : (mode == "ergaenzt" ? "Prüfung (ergänzt)" : "Prüfung")),
                                 overall == Zustand.Ok ? "good" : (overall == Zustand.Bad ? "bad" : "warn"),
-                                problems == 0 ? "Ohne Befund" : problems + " Punkt(e) gefunden", 0);
+                                VerlaufText(befunde, problems), Math.Max(0, Math.Round((DateTime.UtcNow - _flowBeginnUtc).TotalSeconds)));
                 AppLog.Info("Ablauf " + mode + " beendet, Gesamturteil " + overall + ", " + problems + " Befund(e), " + fragen + " Frage(n), " + _adminFehlend + " Quelle(n) ohne Rechte.");
                 if (_protokoll != null)
                     _protokoll.Schreibe(Protokoll.Host, Protokoll.Ende, mode,
@@ -1811,6 +1840,24 @@ namespace WartungsToolbox
             if (mode != "answer") NachlaufStarten();
         }
 
+        /// <summary>
+        /// Der Verlaufseintrag einer Prüfung nennt, was gefunden wurde: „2 Punkte: Titel · Titel“.
+        /// Bis 8.3 stand dort nur „12 Punkt(e) gefunden“, und zwei Wochen später sagte das nichts
+        /// mehr. Höchstens drei Titel, die schlimmsten zuerst, gleiche zusammengefasst.
+        /// </summary>
+        string VerlaufText(List<Befund> befunde, int problems)
+        {
+            if (problems == 0) return "Ohne Befund";
+            var titel = new List<string>();
+            if (_filesState == Zustand.Warn || _filesState == Zustand.Bad) titel.Add("Windows-Dateien beschädigt");
+            titel.AddRange(befunde.Where(b => b.IstProblem).OrderByDescending(b => Zustand.Rang(b.Zustand)).Select(b => b.Titel));
+            var gruppen = titel.GroupBy(t => t).Take(3).ToList();
+            int rest = problems - gruppen.Sum(g => g.Count());
+            return (problems == 1 ? "1 Punkt: " : problems + " Punkte: ")
+                   + string.Join(" · ", gruppen.Select(g => g.Count() > 1 ? g.Key + " (" + g.Count() + "-mal)" : g.Key))
+                   + (rest > 0 ? " und " + rest + (rest == 1 ? " weiterer" : " weitere") : "");
+        }
+
         /// <summary>Der aktuelle Befund für die Startansicht (ohne neue Prüfung).</summary>
         void SendLastChecks()
         {
@@ -1822,11 +1869,14 @@ namespace WartungsToolbox
         /// <summary>
         /// Schneller, rein lesender Erstbefund beim Start (Sammler + Regeln, Sekunden).
         /// Der Nutzer soll sofort etwas Echtes sehen statt einer leeren Werkzeugliste.
+        /// Lief der erste Blick kurz nach dem Start von Windows, folgt einmal ein zweiter
+        /// (ZweitenBlickPlanen).
         /// </summary>
-        void StartQuickGlance()
+        void StartQuickGlance(bool zweiter = false)
         {
             if (FlowRunning || (_glanceThread != null && _glanceThread.IsAlive)) return;
-            Protokoll.Aufraeumen(ProtokollTage);
+            if (!zweiter) Protokoll.Aufraeumen(ProtokollTage);
+            string was = zweiter ? "Zweiter Blick" : "Erster Blick";
             var t = new Thread(() =>
             {
                 try
@@ -1837,22 +1887,58 @@ namespace WartungsToolbox
                     // Auch der erste Blick ist ein Lauf mit Anfang und Ende (Regel aus 7.3.2).
                     if (_protokoll != null)
                         _protokoll.Schreibe(Protokoll.Host, Protokoll.Ende, "erstbefund",
-                            "Erster Blick fertig: " + Alle.Probleme(_ergebnisse) + " Punkt(e), " + _adminFehlend + " Quelle(n) brauchen Administratorrechte",
+                            was + " fertig: " + Alle.Probleme(_ergebnisse) + " Punkt(e), " + _adminFehlend + " Quelle(n) brauchen Administratorrechte",
                             new { probleme = Alle.Probleme(_ergebnisse), adminFehlend = _adminFehlend });
+                    ZweitenBlickPlanen(_bild);
                 }
                 catch (Exception ex)
                 {
                     // Nie still: die Startseite zeigt sonst für immer "wird geladen".
                     AppLog.Error("Erstbefund", ex);
                     if (_protokoll != null)
-                        _protokoll.Schreibe(Protokoll.Host, Protokoll.Ende, "erstbefund", "Erster Blick abgebrochen: " + ex.Message);
-                    UiPost(new { type = "lastChecks", checks = new object[0], fragen = 0, adminFehlend = 0,
+                        _protokoll.Schreibe(Protokoll.Host, Protokoll.Ende, "erstbefund", was + " abgebrochen: " + ex.Message);
+                    // Scheitert der zweite Blick, bleibt der erste auf der Startseite stehen.
+                    if (!zweiter) UiPost(new { type = "lastChecks", checks = new object[0], fragen = 0, adminFehlend = 0,
                                  fehler = "Der erste Blick ließ sich nicht erstellen. Sie können den PC trotzdem prüfen." });
                 }
             })
             { IsBackground = true, Name = "erstbefund" };
             _glanceThread = t;
             t.Start();
+        }
+
+        /// <summary>
+        /// Mit Selbststart läuft der erste Blick in Minute 1 nach dem Einschalten. Geräte und Netz
+        /// haben dann noch kein Urteil (Einordnung.Anlauf); damit die Startseite nicht bis zur
+        /// nächsten Prüfung „keine Daten“ zeigt, misst das Programm nach dem Anlauf einmal von
+        /// selbst nach. Nur wenn wirklich etwas offen blieb, und nie in eine Prüfung hinein.
+        /// </summary>
+        void ZweitenBlickPlanen(Systembild bild)
+        {
+            double? min = Einordnung.NachmessenInMinuten(bild, _ergebnisse);
+            if (!min.HasValue) return;
+            AppLog.Info("Windows ist erst kurz an; ein zweiter Blick folgt in " + Math.Ceiling(min.Value) + " Minute(n).");
+            ZweiterBlickIn(TimeSpan.FromMinutes(min.Value) + TimeSpan.FromSeconds(5), bild);
+        }
+
+        void ZweiterBlickIn(TimeSpan warten, Systembild bild)
+        {
+            var alt = _zweiterBlick;
+            _zweiterBlick = new System.Threading.Timer(delegate
+            {
+                // Das Fenster kann inzwischen zu sein; dann gibt es nichts mehr zu zeigen.
+                try { BeginInvoke((Action)delegate { ZweiterBlick(bild); }); }
+                catch (InvalidOperationException) { }
+            }, null, warten, Timeout.InfiniteTimeSpan);
+            if (alt != null) alt.Dispose();
+        }
+
+        /// <summary>Im Thread der Oberfläche: der zweite Blick, sofern seit dem ersten niemand geprüft hat.</summary>
+        void ZweiterBlick(Systembild bild)
+        {
+            if (IsDisposed || !ReferenceEquals(_bild, bild)) return;
+            if (EtwasLaeuft || GeplanteWartungLaeuft()) { ZweiterBlickIn(TimeSpan.FromMinutes(1), bild); return; }
+            StartQuickGlance(true);
         }
 
         /// <summary>Der Bericht für zwei Leser: erst Alltagssprache, dann das Fachliche, dann die Rohausgabe.</summary>
@@ -1870,7 +1956,7 @@ namespace WartungsToolbox
                     sb.AppendLine("[" + b.Zustand + "] " + Bereich.Titel(b.Bereich));
                     foreach (var f in b.Befunde.Where(x => x.Zustand != Zustand.Ok || x.Frage != null))
                     {
-                        sb.AppendLine("  " + f.Titel + ": " + f.Satz);
+                        sb.AppendLine("  " + f.Titel + (Einordnung.IstAbgehakt(f) ? " (von Ihnen abgehakt)" : "") + ": " + f.Satz);
                         if (!string.IsNullOrEmpty(f.Rat)) sb.AppendLine("    Rat: " + f.Rat);
                     }
                     foreach (string fe in b.Fehlend) sb.AppendLine("  Nicht geprüft: " + fe);
@@ -2035,6 +2121,7 @@ namespace WartungsToolbox
                 parameter = f.Parameter ?? new Dictionary<string, string>(),
                 frage = f.Frage == null ? null : f.Frage.Text,
                 antwort = antwort,
+                abgehakt = Einordnung.IstAbgehakt(f),
             };
         }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace WartungsToolbox.Kern.Regeln
 {
@@ -185,7 +186,38 @@ namespace WartungsToolbox.Kern.Regeln
             foreach (var f in u.FehlschlaegeLog)
                 if (ctx.Innerhalb(f.ZeitUtc, Schwellen.UpdateFehlschlagTage))
                     Holen(faelle, f.UpdateId).Hinzu(f.ZeitUtc, f.FehlerCode, f.Titel, true);
-            return faelle.Where(kv => kv.Value.Anzahl >= Schwellen.UpdateFehlschlagMin).ToDictionary(kv => kv.Key, kv => kv.Value);
+            return faelle.Where(kv => kv.Value.Anzahl >= Schwellen.UpdateFehlschlagMin && !SpaeterInstalliert(u, kv.Value))
+                         .ToDictionary(kv => kv.Key, kv => kv.Value);
+        }
+
+        static readonly Regex KbNummer = new Regex(@"\bKB(\d{6,8})\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        static string Kb(string titel)
+        {
+            var m = KbNummer.Match(titel ?? "");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        /// <summary>
+        /// Ist das Update nach dem letzten Fehlschlag doch installiert worden? Dann ist der Fall
+        /// erledigt. Gemessen am 26.12.2026: KB5135566 scheiterte am 09. und 10.12., wurde am Abend
+        /// des 10.12. installiert und stand danach noch 16 Tage als "schlaegt immer wieder fehl" da.
+        /// Verglichen wird die UpdateID, ersatzweise die KB-Nummer im Titel: eine neue Revision
+        /// desselben Updates traegt eine neue ID. Ohne lesbare Zeiten bleibt der Fall stehen.
+        /// </summary>
+        static bool SpaeterInstalliert(WindowsUpdate u, Fall f)
+        {
+            var letzter = Zeit.Lesen(f.Letzte);
+            if (!letzter.HasValue) return false;
+            string kb = Kb(f.Titel);
+            Func<string, string, string, bool> passt = (id, titel, zeit) =>
+            {
+                var t = Zeit.Lesen(zeit);
+                if (!t.HasValue || t.Value <= letzter.Value) return false;
+                return (f.Id != "?" && Norm(id) == f.Id) || (kb != null && Kb(titel) == kb);
+            };
+            return u.Verlauf.Any(v => v.Ergebnis == 2 && v.Vorgang != VorgangDeinstallation && passt(v.UpdateId, v.Titel, v.ZeitUtc))
+                || u.ErfolgeLog.Any(x => passt(x.UpdateId, x.Titel, x.ZeitUtc));
         }
 
         static Befund FehlschlagBefund(Kontext ctx, Fall f)
@@ -213,6 +245,7 @@ namespace WartungsToolbox.Kern.Regeln
             }
             if (f.Codes.Count == 0) b.Detail.Add("Kein Fehlercode überliefert");
             b.Detail.Add("Zählung: Verlauf " + f.Verlauf + ", System-Protokoll " + f.Log + " (es zählt das Maximum, weil beide Quellen denselben Fehlschlag sehen können)");
+            b.Abhaken = Einordnung.Kennung(b.Schluessel, f.Letzte);
             VerbergenAnhaengen(b, f);
             // Der Fehlercode entscheidet ueber die zweite Kennung (docs/M4-ENTWURF.md, Abschnitt 2.4):
             // ein Code des Download-Zwischenspeichers oder Datenspeichers -> Update-Reset, ein Code

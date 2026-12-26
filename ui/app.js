@@ -147,6 +147,9 @@ function go(where){
 /* „absicht“ ist neu in v8: der Zustand ist so gewollt, der Nutzer hat es bestätigt.
    Er zählt weder als Problem noch als „keine Daten“. */
 const STATE_WORD = { ok:'in Ordnung', warn:'beachten', bad:'Problem', unknown:'keine Daten', absicht:'so gewollt', frage:'Ihre Antwort' };
+/* v8.4: „abgehakt“ ist im Kern derselbe Zustand absicht, aber ein anderer Satz: der Nutzer
+   kennt den Punkt und will ihn nicht mehr gemeldet bekommen; gewollt hat er ihn nicht. */
+const ABGEHAKT_WORD = 'abgehakt';
 
 function renderStart(){
   const ico = $('#start-ico');
@@ -428,6 +431,8 @@ $('#btn-cancel').onclick = cancelClick;
    Ergebnis
    ===================================================================== */
 function renderResult(r){
+  // Eine Antwort oder ein Haken an einer Karte weiter unten: der Nutzer bleibt, wo er war.
+  const bleibt = r.mode === 'answer' && S.screen === 'result' ? $('#s-result').scrollTop : null;
   S.result = r;
   // Ein neues Ergebnis ist die Antwort auf alles, was vorher wartete („Beheben“, „Rückgängig“);
   // die Karten werden gleich frisch gezeichnet, mit freien Knöpfen.
@@ -472,7 +477,8 @@ function renderResult(r){
                         .sort((a,b) => rank[a.state] - rank[b.state]);
   // Beantwortete Fragen bleiben als eigene Karte sichtbar („so gewollt“): Wer gerade
   // geantwortet hat, soll sehen, dass die Antwort angekommen ist und was sie bewirkt.
-  const absicht = befunde.filter(b => !b.frage && b.state === 'absicht');
+  const absicht = befunde.filter(b => !b.frage && b.state === 'absicht' && !b.abgehakt);
+  const abgehakt = befunde.filter(b => b.abgehakt);
   const fileIssue = r.checks.find(c => c.key === 'files' && (c.state === 'bad' || c.state === 'warn'));
   const good    = r.checks.filter(c => c.state === 'ok' || c.state === 'absicht');
   const unknown = r.checks.filter(c => c.state === 'unknown' && c.key !== 'files');
@@ -495,6 +501,7 @@ function renderResult(r){
   if(fileIssue) box.appendChild(resultCard(fileIssue));
   issues.forEach(b => box.appendChild(resultCard(b)));
   absicht.forEach(b => box.appendChild(resultCard(b)));
+  if(abgehakt.length) box.appendChild(abgehaktCard(abgehakt));
   // Unauffällige Befunde mit eigener Maßnahme (ein Startprogramm, eine Aufgabe, ein Dienst je
   // Karte, wenn die Sammelkarte „beachten“ sagt): ohne diese Gruppe gäbe es die Knöpfe nie,
   // weil ok-Befunde sonst nur in der Bereichsgruppe stehen. Zugeklappt, weil es viele sind.
@@ -581,6 +588,48 @@ function renderResult(r){
   $('#console-body-2').innerHTML = $('#console-body').innerHTML;
 
   show('result');
+  // Nach dem Sprung nach oben, den show() für den nächsten Bildaufbau vormerkt.
+  if(bleibt != null) requestAnimationFrame(() => { $('#s-result').scrollTop = bleibt; });
+}
+
+/* v8.4: was der Nutzer abgehakt hat, zugeklappt in einer Karte. Es zählt nicht mehr als
+   Auffälligkeit, verschwindet aber nicht: sonst wüsste in drei Monaten niemand mehr, dass
+   hier etwas stand, und es gäbe keinen Weg zurück. */
+function abgehaktCard(list){
+  const n = list.length;
+  const card = el('div','rcard ok abgehakt');
+  card.innerHTML =
+    '<span class="rico">' + svg('check') + '</span>' +
+    '<span class="rbody"><span class="rt">' + (n === 1 ? 'Einen Punkt haben Sie abgehakt' : n + ' Punkte haben Sie abgehakt') + '</span>' +
+    '<div class="rs">' + esc(list.map(b => b.title).join(' · ')) + '</div>' +
+    '<div class="rs">Kommt ein neuer Vorfall dazu oder wird es mehr, meldet das Programm sich wieder.</div></span>';
+  const d = el('details','disc');
+  d.style.marginTop = '10px';
+  d.innerHTML = '<summary>' + svg('chevron') + ' <b>Im Einzelnen ansehen</b></summary>';
+  const platz = el('div','rlist');
+  list.forEach(b => platz.appendChild(resultCard(b)));
+  d.appendChild(platz);
+  card.querySelector('.rbody').appendChild(d);
+  return card;
+}
+
+/* „Nicht mehr melden“ an einem Problem, „Wieder melden“ an einem abgehakten Punkt, „Noch
+   einmal fragen“ an einer beantworteten Frage. Welche Punkte sich abhaken lassen, sagt der
+   Kern (b.abhaken); ohne Kennung gibt es keinen Knopf (volles Laufwerk, Schutz aus). */
+function abhakenKnopf(c){
+  if(!c.abhaken || c.frage) return null;
+  const zurueck = c.state === 'absicht';
+  if(!zurueck && c.state !== 'warn' && c.state !== 'bad') return null;
+  const text = !zurueck ? 'Nicht mehr melden' : (c.abgehakt ? 'Wieder melden' : 'Noch einmal fragen');
+  const b = el('button','btn btn-ghost abhaken-btn', text);
+  b.type = 'button';
+  b.setAttribute('aria-label', text + ' (' + c.title + ')');
+  b.disabled = S.busy;
+  b.onclick = () => {
+    $$('#res-list .abhaken-btn').forEach(k => { k.disabled = true; });
+    send({type:'antwort', id:c.abhaken, wert: zurueck ? 'melden' : 'absicht'});
+  };
+  return b;
 }
 
 function groupCard(state, list, title){
@@ -707,7 +756,7 @@ function massnahmeKnopf(kennung, schluessel){
 /* Alle Maßnahmen- und Rückgängig-Knöpfe des Ergebnisses sperren (ohne Zwischentext); frei
    werden sie mit der Antwort des Hosts (resKnoepfeFrei) oder mit dem nächsten Ergebnis. */
 function massnahmeKnoepfeSperren(){
-  $$('#res-list button[data-massnahme], #res-list button[data-rueckweg]').forEach(b => { b.disabled = true; });
+  $$('#res-list button[data-massnahme], #res-list button[data-rueckweg], #res-list .abhaken-btn').forEach(b => { b.disabled = true; });
 }
 
 /* Gegenstück zu subKnoepfeFrei für den Ergebnis-Bildschirm: wartende Knöpfe bekommen ihren
@@ -715,7 +764,7 @@ function massnahmeKnoepfeSperren(){
 function resKnoepfeFrei(){
   S.busy = false;
   $$('#res-list [data-wartet-inhalt]').forEach(knopfFrei);
-  $$('#res-list button[data-massnahme], #res-list button[data-rueckweg]').forEach(b => { b.disabled = false; });
+  $$('#res-list button[data-massnahme], #res-list button[data-rueckweg], #res-list .abhaken-btn').forEach(b => { b.disabled = false; });
 }
 
 /* „Rückgängig“ von der Nachweiskarte oder aus dem Verlauf: eine Nachfrage, dann der Plan
@@ -839,7 +888,7 @@ function einzelCard(list){
     '<span class="rbody"><span class="rt">' + titel + '</span>' +
     '<div class="rs">' + satz + (mit === 0 ? 'Das Programm ändert an diesen Einträgen nichts.' : 'Ohne Klick bleibt alles, wie es ist.') + '</div></span>';
   const d = el('details','disc');
-  d.style.marginTop = '0';
+  d.style.marginTop = '10px';
   d.innerHTML = '<summary>' + svg('chevron') + ' <b>Im Einzelnen ansehen</b></summary>';
   const platz = el('div','rlist');
   list.forEach(b => platz.appendChild(resultCard(b)));
@@ -857,7 +906,7 @@ function resultCard(c){
     '<span class="rico">' + svg((c.state === 'ok' || c.state === 'absicht') ? 'check' : (c.state === 'unknown' ? 'info' : 'alert')) + '</span>' +
     '<span class="rbody">' +
       '<span class="rt">' + esc(c.title) + (c.bereichTitel ? ' <span class="rarea">' + esc(c.bereichTitel) + '</span>' : '') +
-        (c.state === 'absicht' ? ' <span class="pill absicht">' + STATE_WORD.absicht + '</span>' : '') + '</span>' +
+        (c.state === 'absicht' ? ' <span class="pill absicht">' + (c.abgehakt ? ABGEHAKT_WORD : STATE_WORD.absicht) + '</span>' : '') + '</span>' +
       '<div class="rs">' + esc(c.summary) + '</div>' +
       (c.advice ? '<div class="radv">' + esc(c.advice) + '</div>' : '') +
     '</span>';
@@ -896,10 +945,17 @@ function resultCard(c){
     wo.onclick = () => go('storage');
     card.querySelector('.rbody').appendChild(wo);
   }
+  // Der Haken steht hinter den Maßnahmen: erst beheben, dann wegklicken.
+  const haken = abhakenKnopf(c);
+  if(haken){
+    let row = card.querySelector('.rbtns');
+    if(!row){ row = el('div','rbtns'); card.querySelector('.rbody').appendChild(row); }
+    row.appendChild(haken);
+  }
   const fach = fachText(c);
   if(fach){
     const d = el('details','disc');
-    d.style.marginTop = '0';
+    d.style.marginTop = '10px';
     d.innerHTML = '<summary>' + svg('chevron') + ' <b>Fachlich</b></summary>' +
                   '<div class="disc-body"><p class="fach" style="white-space:pre-line">' + esc(fach) + '</p></div>';
     card.querySelector('.rbody').appendChild(d);
@@ -942,7 +998,7 @@ function frageCard(b){
   const fach = fachText(b);
   if(fach){
     const d = el('details','disc');
-    d.style.marginTop = '0';
+    d.style.marginTop = '10px';
     d.innerHTML = '<summary>' + svg('chevron') + ' <b>Fachlich</b></summary>' +
                   '<div class="disc-body"><p class="fach" style="white-space:pre-line">' + esc(fach) + '</p></div>';
     card.querySelector('.rbody').appendChild(d);
@@ -955,7 +1011,7 @@ function frageCard(b){
    läuft) oder scheitert das Speichern (flowError), kommt keins. Ohne diese Freigabe blieben
    beide Knöpfe tot, bis der Nutzer eine ganze neue Prüfung startet (B21). */
 function frageKnoepfeFrei(){
-  $$('#res-list .frage-btns button').forEach(b => { b.disabled = false; });
+  $$('#res-list .frage-btns button, #res-list .abhaken-btn').forEach(b => { b.disabled = false; });
 }
 
 /* Wohin nach einem Lauf, der ohne Ergebnis endete (Fehler, Abbruch)? Wurde er vom Ergebnis
@@ -1875,6 +1931,11 @@ function onHost(m){
       if(S.shot && m.mode === 'check' && HASH.indexOf('antwort-ja') >= 0){
         const ja = $('#res-list .frage .frage-btns .btn-ghost');
         if(ja) ja.click();
+      }
+      // Belegaufnahme des Abhakens (--view check,abhaken): den ersten Punkt abhaken.
+      if(S.shot && m.mode === 'check' && HASH.indexOf('abhaken') >= 0){
+        const haken = $('#res-list .abhaken-btn');
+        if(haken) haken.click();
       }
       // Belegaufnahme des Ergänzens (--view check,ergaenzen): die Rechte-Karte anklicken,
       // sobald sie da ist; über --pipe kommt dann kein Dialog, sonst der UAC-Dialog.
@@ -2816,10 +2877,10 @@ function freigabenAnzeigen(liste){
 
 /* Das Wort und die Farbe der Plakette zu einem Zustand des Kerns; ein unbekanntes Wort
    steht wörtlich da, statt als „in Ordnung“ durchzugehen. */
-function tkZustand(z){
+function tkZustand(z, abgehakt){
   const bekannt = ['ok','warn','bad','unknown','absicht','frage'];
   const k = bekannt.indexOf(z) >= 0 ? z : 'unknown';
-  const wort = STATE_WORD[z] || (z ? String(z) : 'keine Daten');
+  const wort = abgehakt ? ABGEHAKT_WORD : (STATE_WORD[z] || (z ? String(z) : 'keine Daten'));
   return '<span class="pill ' + k + '">' + esc(wort) + '</span>';
 }
 
@@ -2940,13 +3001,13 @@ function renderTechniker(m){
       const frageText = f.frage && typeof f.frage === 'object' ? f.frage.text : f.frage;
       // Alles, wonach das Suchfeld fragt, hängt als Text an der Zeile, auch das Zugeklappte.
       const suchText = [f.schluessel, f.titel, f.satz, f.rat, tkMesswert(f), f.schwelle, f.quelle, f.zustand,
-                        STATE_WORD[f.zustand], kennungen.join(' '), parameterText(param), detail.join(' '), frageText, f.antwort]
+                        f.abgehakt ? ABGEHAKT_WORD : STATE_WORD[f.zustand], kennungen.join(' '), parameterText(param), detail.join(' '), frageText, f.antwort]
                        .filter(Boolean).join(' ').toLowerCase();
       const tr = el('tr','tk-row');
       tr.dataset.tkText = suchText;
       tr.innerHTML = '<td class="tk-td-toggle"><button type="button" class="tk-toggle" aria-expanded="false" aria-label="' +
         esc('Details zu ' + (f.titel || f.schluessel || 'diesem Befund')) + '">' + svg('chevron') + '</button></td>' +
-        '<td>' + tkZustand(f.zustand) + '</td>' + tkMono(f.schluessel, 'tk-key') + '<td>' + esc(f.titel || '') + '</td>' +
+        '<td>' + tkZustand(f.zustand, f.abgehakt) + '</td>' + tkMono(f.schluessel, 'tk-key') + '<td>' + esc(f.titel || '') + '</td>' +
         tkMono(tkMesswert(f)) + tkMono(f.schwelle) + tkMono(f.quelle);
       const dr = el('tr','tk-detail');
       dr.hidden = true;

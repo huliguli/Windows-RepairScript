@@ -75,21 +75,21 @@ namespace WartungsToolbox.Kern.Regeln
                         "Für " + lw + " wurde keine Größe gemeldet, der freie Platz lässt sich nicht bewerten.",
                         null, "Win32_Volume.Capacity", Messwert.Von(v.GroesseBytes, "Bytes", "> 0"));
                 }
-                else if (freiPct < Schwellen.PlatzBadPct || freiGb < Schwellen.PlatzBadGb)
+                else if (freiGb < Schwellen.PlatzBadGb || (freiPct < Schwellen.PlatzBadPct && freiGb < Schwellen.PlatzBadGenugGb))
                 {
                     b = Neu("speicherplatz." + v.Buchstabe, Zustand.Bad, "Speicherplatz wird knapp",
-                        "Auf " + lw + " sind nur noch " + zahlen + "; unter " + Text.Pct(Schwellen.PlatzBadPct) + " oder " + Text.Gb((long)(Schwellen.PlatzBadGb * 1073741824)) + " arbeitet Windows unzuverlässig.",
+                        "Auf " + lw + " sind nur noch " + zahlen + "; unter " + Text.Gb((long)(Schwellen.PlatzBadGb * 1073741824)) + " oder unter " + Text.Pct(Schwellen.PlatzBadPct) + " bei weniger als " + Text.Gb((long)(Schwellen.PlatzBadGenugGb * 1073741824)) + " fehlt Windows Platz für Updates und Auslagerung.",
                         "Räumen Sie " + lw + " auf: Papierkorb, Downloads und temporäre Dateien leeren, große Dateien auf ein anderes Laufwerk verschieben.",
-                        "Win32_Volume.FreeSpace", Messwert.Von(Math.Round(freiGb, 1), "GB frei", ">= " + Schwellen.PlatzBadGb + " GB und >= " + Text.Pct(Schwellen.PlatzBadPct)));
+                        "Win32_Volume.FreeSpace", Messwert.Von(Math.Round(freiGb, 1), "GB frei", ">= " + Schwellen.PlatzBadGb + " GB und (>= " + Text.Pct(Schwellen.PlatzBadPct) + " oder >= " + Schwellen.PlatzBadGenugGb + " GB)"));
                     b.Massnahmen.Add(MAufraeumen);
                     b.Parameter[ParamBuchstabe] = v.Buchstabe;
                 }
-                else if (freiPct < Schwellen.PlatzWarnPct)
+                else if (freiPct < Schwellen.PlatzWarnPct && freiGb < Schwellen.PlatzWarnGenugGb)
                 {
                     b = Neu("speicherplatz." + v.Buchstabe, Zustand.Warn, "Speicherplatz wird knapper",
-                        "Auf " + lw + " sind noch " + zahlen + "; unter " + Text.Pct(Schwellen.PlatzWarnPct) + " wird es knapp.",
+                        "Auf " + lw + " sind noch " + zahlen + "; unter " + Text.Pct(Schwellen.PlatzWarnPct) + " bei weniger als " + Text.Gb((long)(Schwellen.PlatzWarnGenugGb * 1073741824)) + " wird es knapp.",
                         "Räumen Sie " + lw + " bei Gelegenheit auf, bevor der Platz ernsthaft fehlt.",
-                        "Win32_Volume.FreeSpace", Messwert.Von(Math.Round(freiPct, 1), "% frei", ">= " + Text.Pct(Schwellen.PlatzWarnPct)));
+                        "Win32_Volume.FreeSpace", Messwert.Von(Math.Round(freiPct, 1), "% frei", ">= " + Text.Pct(Schwellen.PlatzWarnPct) + " oder >= " + Schwellen.PlatzWarnGenugGb + " GB"));
                     b.Massnahmen.Add(MAufraeumen);
                     b.Parameter[ParamBuchstabe] = v.Buchstabe;
                 }
@@ -97,7 +97,7 @@ namespace WartungsToolbox.Kern.Regeln
                 {
                     b = Neu("speicherplatz." + v.Buchstabe, Zustand.Ok, "Genug Speicherplatz",
                         "Auf " + lw + " sind noch " + zahlen + ", das reicht.",
-                        null, "Win32_Volume.FreeSpace", Messwert.Von(Math.Round(freiPct, 1), "% frei", ">= " + Text.Pct(Schwellen.PlatzWarnPct)));
+                        null, "Win32_Volume.FreeSpace", Messwert.Von(Math.Round(freiPct, 1), "% frei", ">= " + Text.Pct(Schwellen.PlatzWarnPct) + " oder >= " + Schwellen.PlatzWarnGenugGb + " GB"));
                 }
 
                 b.Detail.Add(lw + " " + (v.Dateisystem ?? "?") + (v.Label != null ? " „" + v.Label + "“" : "") + ": " + zahlen);
@@ -140,6 +140,8 @@ namespace WartungsToolbox.Kern.Regeln
                     : null,
                 "SHQueryRecycleBin", Messwert.Von(Math.Round(bytes / 1073741824.0, 1), "GB im Papierkorb", ">= " + Text.Gb(Schwellen.PapierkorbWarnBytes) + " warn"));
             b.Detail.Add("SHQUERYRBINFO: i64Size " + bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + " Byte, i64NumItems " + (dateienDa ? dateien.ToString(System.Globalization.CultureInfo.InvariantCulture) : "nicht gelesen") + "; nur der Papierkorb des angemeldeten Kontos, andere Konten zählen nicht.");
+            // Ein voller Papierkorb kann Absicht sein; abgehakt meldet er sich erst ab der doppelten Groesse.
+            if (warn) b.Abhaken = Einordnung.Kennung(b.Schluessel, Einordnung.Bis((int)Math.Min(int.MaxValue, Math.Ceiling(bytes / 1073741824.0))) + "gb");
             if (warn && dateienDa)
             {
                 b.Massnahmen.Add(MPapierkorbLeeren);

@@ -424,12 +424,11 @@ namespace WartungsToolbox
         /// veraltet an die Oberflaeche, damit sie den Hinweis zeigen kann.
         /// Drei schtasks-Aufrufe, deshalb im Hintergrund.
         ///
-        /// Laeuft der Host selbst erhoeht (genau das tut die 8.0-Aufgabe bei jeder Anmeldung,
-        /// bis sie umgestellt ist), wird NICHTS neu angelegt (Entwurf, Abschnitt 14, B33):
-        /// "/Create /XML /F" gelaenge erhoeht, die neue Aufgabe gehoerte aber wieder der
-        /// Administratorengruppe, truege LeastPrivilege (also nicht mehr "veraltet"), und der
-        /// nicht erhoehte Host koennte sie nie mehr abschalten. Die Aufgabe bleibt veraltet,
-        /// die Oberflaeche bekommt hinweis "erhoeht" dazu.
+        /// Laeuft der Host selbst erhoeht (genau das tut die 8.0-Aufgabe bei jeder Anmeldung),
+        /// ersetzt er sie seit 8.4 selbst (Scheduler.StartTaskErhoehtErneuern): schtasks ginge hier
+        /// nicht, die neue Aufgabe gehoerte der Administratorengruppe und der normale Start koennte
+        /// sie nie mehr abschalten (B33). Gelingt das nicht, bleibt die Aufgabe veraltet, und die
+        /// Oberflaeche bekommt hinweis "erhoeht" dazu.
         /// </summary>
         void PruefeSelbststartAufgabe()
         {
@@ -442,6 +441,12 @@ namespace WartungsToolbox
                     if (!Scheduler.StartTaskVeraltet()) return;
                     if (erhoeht)
                     {
+                        if (Scheduler.StartTaskErhoehtErneuern(exe))
+                        {
+                            _selfStartVeraltet = false;
+                            UiPost(new { type = "selfstart", on = true, veraltet = false });
+                            return;
+                        }
                         _selfStartVeraltet = true;
                         AppLog.Warn(SelbststartErhoehtGrund("Die Selbststart-Aufgabe aus 8.0 wurde nicht erneuert"));
                         UiPost(new { type = "selfstart", on = true, veraltet = true, hinweis = "erhoeht" });

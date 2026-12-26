@@ -7,7 +7,7 @@
 # Aufruf:  .\tests\run-tests.ps1
 # Ergebnis: ExitCode 0 = alles gruen, 1 = mindestens ein Test rot.
 #
-# Stand 19.09.2026: 70 Pruefungen (39 bis 8.0, 13 mit 8.1 in der Gruppe "v8.1: Helfer und
+# Stand 26.12.2026: 71 Pruefungen (39 bis 8.0, 13 mit 8.1 in der Gruppe "v8.1: Helfer und
 # Rechte"; nach dem adversarischen Gegenlesen kamen die bin-Frischepruefung und der
 # Pipe-Zugriffsschutz dazu; 9 mit 8.2 in der Gruppe "v8.2: Massnahmen": Trockenlauf der
 # M3-Kennungen, Ablehnungen, Sicherungsdatei-Herkunft, Rueckweg-Inhalt, kein PowerShell in
@@ -15,7 +15,7 @@
 # netz.dnscache.leeren live; 9 mit 8.3 in der Gruppe "v8.3: Stufe 3": Trockenlauf der
 # M4-Kennungen, Ablehnungen, Bestaetigungspflicht, Export-Herkunft und Rueckweg-Inhalt M4,
 # DISM nur als API, Techniker-Nachrichten, Update-Weg trocken, Zeitplan-Sperre und Zeitbudget,
-# DLL-Suchpfad). Die Zahl steht in $erwartet und wird am Ende gegen die gelaufenen
+# DLL-Suchpfad; 1 mit 8.4: Selbststart-Aufgabe). Die Zahl steht in $erwartet und wird am Ende gegen die gelaufenen
 # Pruefungen gehalten: eine still uebersprungene Pruefung faellt so auf.
 #
 # Laeuft unter Windows PowerShell 5.1 (CI: shell: powershell) UND unter pwsh 7: keine ??- und
@@ -27,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $failed = 0
 $passed = 0
-$erwartet = 70
+$erwartet = 71
 
 function Test-Result([string]$name, [bool]$ok, [string[]]$details) {
     if ($ok) {
@@ -805,7 +805,7 @@ if ($probenCode -ne 0) { $hits += "Kernproben rot (ExitCode $probenCode)"; $hits
 $zahl = 0
 if ($probenText -match 'Ergebnis: (\d+) bestanden') { $zahl = [int]$Matches[1] }
 if ($zahl -lt 1500) { $hits += "Nur $zahl Zusicherungen gelaufen - erwartet werden mindestens 1500 (Grundmenge, Stand 12.09.2026: 2172)" }
-if ($probenText -notmatch ', 10 Probenklassen') { $hits += "Nicht 10 Probenklassen gelaufen (eine Datei fehlt oder 'Laufen' ist nicht mehr public static; seit 8.3 mit SpeicherplatzProben)" }
+if ($probenText -notmatch ', 11 Probenklassen') { $hits += "Nicht 11 Probenklassen gelaufen (eine Datei fehlt oder 'Laufen' ist nicht mehr public static; seit 8.4 mit EinordnungProben)" }
 $bilder = @(Get-ChildItem (Join-Path $root 'tests\aufzeichnungen') -Filter 'gepflanzt-*.json' -ErrorAction SilentlyContinue)
 if ($bilder.Count -lt 70) { $hits += "Nur $($bilder.Count) gepflanzte Testbilder - erwartet werden mindestens 70 (Stand 12.09.2026: 80)" }
 Test-Result "Kernproben gruen ($zahl Zusicherungen, $($bilder.Count) gepflanzte Bilder)" ($hits.Count -eq 0) $hits
@@ -881,6 +881,11 @@ $jsText3 = [IO.File]::ReadAllText((Join-Path $root 'ui\app.js'), [Text.Encoding]
 $cfText  = [IO.File]::ReadAllText((Join-Path $root 'host\CheckFlow.cs'), [Text.Encoding]::UTF8)
 if ($jsText3 -notmatch "type:'antwort'") { $hits += "app.js schickt keine 'antwort'" }
 if ($jsText3 -notmatch "wert:'absicht'" -or $jsText3 -notmatch "wert:'reparieren'") { $hits += "app.js kennt nicht beide Antworten" }
+# Seit 8.4: abhaken ("Nicht mehr melden") und zuruecknehmen ("Wieder melden", wert melden). Der Host
+# nimmt beides nur fuer Kennungen an, die ein Befund des jetzigen Ergebnisses traegt.
+if ($jsText3 -notmatch "zurueck \? 'melden' : 'absicht'") { $hits += "app.js schickt kein 'melden' (Wieder melden)" }
+if ($cfText -notmatch 'Any\(b => b\.Abhaken == frageId\)') { $hits += "host\CheckFlow.cs: Antwort prueft die Kennung zum Abhaken nicht gegen das Ergebnis" }
+if ($cfText -notmatch 'if \(melden\) Entscheidungen\.Vergiss\(frageId\)') { $hits += "host\CheckFlow.cs: melden vergisst die Antwort nicht" }
 if ($cfText -notmatch 'Entscheidungen\.Setze\(') { $hits += "CheckFlow merkt sich die Antwort nicht" }
 if ($cfText -notmatch 'Entscheidungen\.Speichern\(') { $hits += "CheckFlow speichert die Antwort nicht" }
 if ($cfText -notmatch 'Alle\.Pruefen\(_bild, Entscheidungen\)') { $hits += "CheckFlow rechnet die Regeln nach der Antwort nicht neu" }
@@ -1553,7 +1558,9 @@ Test-Result "Pipe-Zugriffsschutz: S-1-1-0 wird beim Start abgelehnt (Exit 7), fr
 # Seit 8.3 kommt host\Selbstpruefung.cs dazu (helfer\Massnahmen\Programm.cs prueft die neue Fassung
 # damit; die Datei haengt nur an src\AppLog.cs, nicht an WinForms oder WebView2) und die zwei
 # Compression-Verweise fuer das ZIP-Paket; die Quellenliste steht einmal in Helferprobe-Quellen,
-# die Verweise in $helferprobeRefs, weil drei Pruefungen dieselbe Probe uebersetzen (7, v8.2, v8.3).
+# die Verweise in $helferprobeRefs. Seit 8.4 uebersetzt Helferprobe-Exe die Probe genau einmal je
+# Lauf; vier Pruefungen (7, v8.2, v8.3, Selbststart) starten dieselbe EXE mit ihrer Gruppe. Scheitert
+# die Uebersetzung, ist jede davon rot. Geloescht wird die EXE am Ende des Laufs.
 function Helferprobe-Quellen {
     $quellen = @()
     $quellen += Get-ChildItem (Join-Path $root 'helfer\*.cs') | ForEach-Object { $_.FullName }
@@ -1570,19 +1577,31 @@ function Helferprobe-Quellen {
 $helferprobeRefs = @('System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.Management.dll',
                      'System.ServiceProcess.dll', 'System.Runtime.Serialization.dll', 'System.Xml.dll',
                      'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll')
+$helferprobeExe = Join-Path $env:TEMP ('WW_HelferProbe_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.exe')
+$helferprobeFehler = $null
+$helferprobeGebaut = $false
+function Helferprobe-Exe {
+    if (-not $script:helferprobeGebaut) {
+        $script:helferprobeGebaut = $true
+        try {
+            $bauOut = & (Join-Path $root 'tools\csc.ps1') -Out $script:helferprobeExe -Target exe -Sources (Helferprobe-Quellen) -Refs $helferprobeRefs 2>&1
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $script:helferprobeExe)) { $script:helferprobeFehler = "Helferprobe liess sich nicht uebersetzen: " + (($bauOut | Select-Object -Last 3) -join ' | ') }
+        }
+        catch { $script:helferprobeFehler = "Helferprobe: " + $_.Exception.Message }
+    }
+    if ($script:helferprobeFehler) { return $null }
+    return $script:helferprobeExe
+}
 $hits = @()
-$exe = Join-Path $env:TEMP ('WW_HelferProbe_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.exe')
 try {
-    $quellen = Helferprobe-Quellen
-    $bauOut = & (Join-Path $root 'tools\csc.ps1') -Out $exe -Target exe -Sources $quellen -Refs $helferprobeRefs 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { $hits += "Helferprobe liess sich nicht uebersetzen: " + (($bauOut | Select-Object -Last 3) -join ' | ') }
+    $exe = Helferprobe-Exe
+    if ($null -eq $exe) { $hits += $helferprobeFehler }
     else {
         & $exe
         if ($LASTEXITCODE -ne 0) { $hits += "mindestens eine Teilpruefung der Helferprobe ist rot" }
     }
 }
 catch { $hits += "Helferprobe: " + $_.Exception.Message }
-finally { Remove-Item $exe -ErrorAction SilentlyContinue }
 Test-Result "Helferprobe: Pipe nur fuer SID und SYSTEM, Users-Rechte, einmalige Uebernahme, Lauf-Id als Dateiname" ($hits.Count -eq 0) $hits
 
 # 8. Startpruefung: --selbstpruefung <datei> schreibt vier Werte und je Abweichung eine Zeile.
@@ -1818,16 +1837,8 @@ function Lies-Objektwerte([object]$adapterIndex, [string]$geraetId, [string]$run
 # uebersetzt: Pruefung 1 liest ueber ihre Gruppe kennungen die Laufzeitmenge der M3-Kennungen,
 # die Pruefungen 3 und 4 fahren die Gruppen sicherung und rueckweg; entfernt wird sie im finally
 # der Pruefungen 3 und 4. Uebersetzt wird wie in Probe 7 alles ausser host\.
-$exeM3 = $null
-$exeM3Fehler = ''
-try {
-    $exeM3Pfad = Join-Path $env:TEMP ('WW_HelferProbeM3_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.exe')
-    $quellen = Helferprobe-Quellen
-    $bauOut = & (Join-Path $root 'tools\csc.ps1') -Out $exeM3Pfad -Target exe -Sources $quellen -Refs $helferprobeRefs 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exeM3Pfad)) { $exeM3Fehler = "Helferprobe liess sich nicht uebersetzen: " + (($bauOut | Select-Object -Last 3) -join ' | ') }
-    else { $exeM3 = $exeM3Pfad }
-}
-catch { $exeM3Fehler = "Helferprobe: " + $_.Exception.Message }
+$exeM3 = Helferprobe-Exe
+$exeM3Fehler = $helferprobeFehler
 
 # 1. Trockenlauf der M3-Kennungen. Die Grundmenge ist die Laufzeitmenge: die Helferprobe ruft
 # MassnahmenM3.Alle() auf und gibt jede Kennung als Zeile "kennung: ..." aus (Gruppe kennungen).
@@ -2291,7 +2302,6 @@ try {
     }
 }
 catch { $hitsSicherung += "Helferprobe: " + $_.Exception.Message; $hitsRueckweg += "Helferprobe: " + $_.Exception.Message }
-finally { if ($exeM3) { Remove-Item $exeM3 -ErrorAction SilentlyContinue }; $exeM3 = $null }
 Test-Result "Sicherungsdatei: nur Besitzer Administratoren, genau die geschuetzte DACL, ein Name; Namen mit Pfadzeichen abgelehnt; Trockenlauf schreibt nichts ($sicherungModus)" ($hitsSicherung.Count -eq 0) $hitsSicherung
 Test-Result "Rueckweg-Inhalt: untergeschobene Werte (Dienst Disabled, FirewallEnabled 2, Off;calc, EnableLUA 7, 8.8.8.8;evil, a'b) werden abgelehnt, gueltige angenommen" ($hitsRueckweg.Count -eq 0) $hitsRueckweg
 
@@ -2776,11 +2786,9 @@ Test-Result "Bestaetigungspflicht: Stufe 3 laeuft nur mit bestaetigt = true (Hos
 # Rueckweg (Winsock, Update-Reset, Treiber) werden abgelehnt.
 $hits = @()
 $exportModus = 'Uebersetzung fehlgeschlagen'
-$exeM4 = Join-Path $env:TEMP ('WW_HelferProbeM4_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.exe')
 try {
-    $quellen = Helferprobe-Quellen
-    $bauOut = & (Join-Path $root 'tools\csc.ps1') -Out $exeM4 -Target exe -Sources $quellen -Refs $helferprobeRefs 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exeM4)) { $hits += "Helferprobe liess sich nicht uebersetzen: " + (($bauOut | Select-Object -Last 3) -join ' | ') }
+    $exeM4 = Helferprobe-Exe
+    if ($null -eq $exeM4) { $hits += $helferprobeFehler }
     else {
         $ausgabe = @(& $exeM4 export m4rueckweg 2>&1 | ForEach-Object { "$_" })
         if ($LASTEXITCODE -ne 0) { $hits += "mindestens eine Teilpruefung von export/m4rueckweg ist rot:"; $hits += @($ausgabe | Where-Object { $_ -match '\[FEHL\]' } | Select-Object -First 8) }
@@ -2795,7 +2803,6 @@ try {
     }
 }
 catch { $hits += "Helferprobe: " + $_.Exception.Message }
-finally { Remove-Item $exeM4 -ErrorAction SilentlyContinue }
 Test-Result "Export-Herkunft (ExportSchuetzen, ExportOeffnen: Besitzer, DACL, Hardlink, Reparse, Name) und Rueckweg-Inhalt M4 (fremde profilSid, hosts, IP-Stack, Firewall, Winlogon) in-process ($exportModus)" ($hits.Count -eq 0) $hits
 
 # 5. DISM nur als API (Vertrag 3.1, 3.4, 8.2 Punkt 5): in helfer\Massnahmen\ und helfer\Katalog.cs wird
@@ -2953,6 +2960,29 @@ foreach ($f in (Get-ChildItem (Join-Path $root 'src'),(Join-Path $root 'host'),(
 }
 Test-Result "Zeitplan-Sperre (Global\WindowsWartung.zeitplan, eine Konstante) und Zeitbudget (ZeitbudgetAuffrischen im Helferstart), OrdnerAbsichern im erhoehten Hoststart" ($hits.Count -eq 0) $hits
 
+# 8b. Selbststart-Aufgabe aus 8.0 (seit 8.4): der erhoehte Start ersetzt sie durch eine ohne Rechte,
+# die das Konto selbst loeschen darf (tests\HelferProbe.cs, Gruppe selbststart). Echte Aufgaben
+# entstehen nur in der CI, unter einem Wegwerf-Namen; sonst laeuft nur die Auswertung der Rechte.
+$hits = @()
+$selbstModus = 'Uebersetzung fehlgeschlagen'
+try {
+    $exeSelbst = Helferprobe-Exe
+    if ($null -eq $exeSelbst) { $hits += $helferprobeFehler }
+    else {
+        $ausgabe = @(& $exeSelbst selbststart 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { $hits += "mindestens eine Teilpruefung der Selbststart-Aufgabe ist rot:"; $hits += @($ausgabe | Where-Object { $_ -match '\[FEHL\]' } | Select-Object -First 12) }
+        $anzahl = @($ausgabe | Where-Object { $_ -match '^\s+\[(ok|FEHL)\]' }).Count
+        $echt = @($ausgabe | Where-Object { $_ -match 'laeuft mit echten Aufgaben' }).Count -gt 0
+        $selbstModus = $(if ($echt) { 'mit echten Aufgaben' } else { 'ohne echte Aufgaben' }) + ", $anzahl Teilpruefungen"
+        if ($env:GITHUB_ACTIONS -eq 'true' -and -not $echt) { $hits += "In der CI muss die Probe echte Aufgaben anlegen (nicht erhoeht?)" }
+        $mindest = $(if ($echt) { 18 } else { 7 })
+        if ($anzahl -lt $mindest) { $hits += "Nur $anzahl Teilpruefungen gelaufen (erwartet mindestens $mindest)" }
+    }
+}
+catch { $hits += "Selbststart-Probe: " + $_.Exception.Message }
+if ([IO.File]::ReadAllText((Join-Path $root 'host\ShellForm.cs'), [Text.Encoding]::UTF8) -notmatch 'Scheduler\.StartTaskErhoehtErneuern\(exe\)') { $hits += "host\ShellForm.cs ruft StartTaskErhoehtErneuern nicht auf" }
+Test-Result "Selbststart-Aufgabe aus 8.0: der erhoehte Start ersetzt sie durch eine ohne Rechte, die das Konto selbst loeschen darf ($selbstModus)" ($hits.Count -eq 0) $hits
+
 # 9. DLL-Suchpfad: System32 vor dem Programmordner (Vertrag 10.5). Eine Kopie der EXE samt ui\ und den
 # drei WebView2-DLLs im Testordner, daneben %SystemRoot%\System32\version.dll als dwmapi.dll und
 # cryptbase.dll (harmlose Koeder: eine fremde dwmapi.dll neben der EXE ist der klassische Weg, Code in
@@ -3044,6 +3074,8 @@ try {
 catch { $hits += "DLL-Suchpfad-Probe: " + $_.Exception.Message }
 finally { Remove-Item $testOrdner -Recurse -Force -ErrorAction SilentlyContinue }
 Test-Result "DLL-Suchpfad: System32 vor dem Programmordner (Koeder dwmapi.dll und cryptbase.dll neben der EXE bleiben ungeladen; $dllText)" ($hits.Count -eq 0) $hits
+
+Remove-Item $helferprobeExe -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
 # Die Zahl der gelaufenen Pruefungen gegen den Kopf halten: eine Pruefung, die still wegfaellt

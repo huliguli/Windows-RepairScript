@@ -333,6 +333,8 @@ details.disc > summary b{font-weight:600;color:var(--text)}
 .rcard.nachweis.bad{border-color:var(--bad-line)}
 .rlist{display:flex;flex-direction:column;gap:10px;padding-top:12px}
 .rlist .rcard{box-shadow:none}
+/* Aufgeklappt innerhalb einer Karte: Abstand zum Rahmen, sonst liegt Linie auf Linie. */
+details.disc > .rlist{padding:0 10px 10px}
 
 .next{padding:17px 20px;border-radius:var(--r);border:1px solid var(--line-strong);
   background:var(--surface-2);display:flex;align-items:center;gap:18px;flex-wrap:wrap}

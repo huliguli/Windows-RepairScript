@@ -23,6 +23,8 @@ namespace WartungsToolbox.Kern
     {
         public const string Absicht = "absicht";
         public const string Reparieren = "reparieren";
+        /// <summary>Keine Antwort, sondern ihr Zuruecknehmen: der Host ruft Vergiss, gespeichert wird der Wert nie.</summary>
+        public const string Melden = "melden";
 
         [DataMember(Name = "schema")] public int Schema = 1;
         [DataMember(Name = "antworten")] public Dictionary<string, Antwort> Antworten = new Dictionary<string, Antwort>();

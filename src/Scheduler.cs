@@ -153,6 +153,164 @@ namespace WartungsToolbox
             return ok;
         }
 
+        // ---- Die 8.0-Aufgabe aus dem erhoehten Start heraus ersetzen (seit 8.4) ----
+        // Die 8.0-Aufgabe startet die App bei jeder Anmeldung erhoeht. Bis 8.3 sah genau dieser
+        // Start die Aufgabe, durfte sie aber nicht erneuern: was schtasks erhoeht anlegt, gehoert
+        // der Administratorengruppe, und der normale Start koennte es nie mehr abschalten. Der
+        // normale Start wiederum kam nie an die Reihe. Auf dem Rechner des Betreibers stand die
+        // Warnung 65-mal im Protokoll (bis 26.12.2026), und die App lief immer erhoeht, aus einem
+        // Ordner, den jedes Programm des Kontos beschreiben darf.
+        //
+        // Der Ausweg ist die Schnittstelle der Aufgabenplanung: RegisterTask nimmt eine
+        // Sicherheitsbeschreibung mit. Die neue Aufgabe startet ohne Rechte (StartTaskXml), und das
+        // Konto selbst bekommt Vollzugriff, genau wie bei einer Aufgabe, die es selbst anlegt; der
+        // Schalter "Mit dem PC starten" geht danach ohne Administratorrechte.
+
+        /// <summary>TASK_CREATE_OR_UPDATE: anlegen oder ersetzen.</summary>
+        const int TaskAnlegenOderErsetzen = 6;
+        /// <summary>TASK_RUNLEVEL_HIGHEST.</summary>
+        const int StufeHoechste = 1;
+        /// <summary>DACL_SECURITY_INFORMATION fuer IRegisteredTask.GetSecurityDescriptor.</summary>
+        const int NurDacl = 4;
+        /// <summary>FILE_ALL_ACCESS ("FA"): Lesen, Aendern, Ausfuehren, Loeschen.</summary>
+        const int Vollzugriff = 0x1F01FF;
+
+        /// <summary>
+        /// Ersetzt die 8.0-Aufgabe durch eine ohne Rechte, aus dem erhoehten Host. true = steht und
+        /// nachgelesen (startet ohne Rechte, das Konto darf sie aendern). false = nichts geaendert,
+        /// der Grund steht als Warnung im app.log. Angefasst wird sie nur, wenn sie fuer das eigene
+        /// Konto gilt und dieses Programm startet. Wirft nie.
+        /// </summary>
+        public static bool StartTaskErhoehtErneuern(string exePath)
+        {
+            string grund = StartTaskErhoehtErneuern(StartTaskName, exePath);
+            if (grund == null)
+            {
+                AppLog.Info("Selbststart-Aufgabe aus 8.0 ersetzt: die App startet ab der nächsten Anmeldung ohne Administratorrechte.");
+                return true;
+            }
+            AppLog.Warn("Selbststart-Aufgabe aus 8.0 nicht ersetzt: " + grund + ".");
+            return false;
+        }
+
+        /// <summary>Wie oben, mit Aufgabenname (die Probe nimmt einen Wegwerf-Namen); null = ersetzt, sonst der Grund.</summary>
+        internal static string StartTaskErhoehtErneuern(string name, string exePath)
+        {
+            try { return Helfer.Zeitgrenze.Mit(() => StartTaskErhoehtErneuernCom(name, exePath), ZeitbudgetZeitgrenzeMs, "Aufgabe " + name); }
+            catch (Exception ex) { return Grund(ex); }
+        }
+
+        static string StartTaskErhoehtErneuernCom(string name, string exePath)
+        {
+            object dienst = null, ordner = null, aufgabe = null, definition = null, konto = null, aktionen = null, aktion = null, neu = null, zurueck = null;
+            try
+            {
+                dienst = Helfer.Com.Neu("Schedule.Service");
+                Helfer.Com.Rufe(dienst, "Connect", Type.Missing, Type.Missing, Type.Missing, Type.Missing);
+                ordner = Helfer.Com.Rufe(dienst, "GetFolder", "\\");
+                try { aufgabe = Helfer.Com.Rufe(ordner, "GetTask", name); }
+                catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002)) { return "die Aufgabe „" + name + "“ gibt es nicht"; }
+
+                string altXml = Helfer.Com.Hole(aufgabe, "Xml") as string;
+                definition = Helfer.Com.Hole(aufgabe, "Definition");
+                konto = Helfer.Com.Hole(definition, "Principal");
+                if (Convert.ToInt32(Helfer.Com.Hole(konto, "RunLevel"), CultureInfo.InvariantCulture) != StufeHoechste)
+                    return "die Aufgabe startet nicht mit Administratorrechten";
+
+                // Erhoeht ueber ein fremdes Konto (UAC ueber die Schulter) waere die neue Aufgabe eine
+                // fuer das falsche Konto: dann bleibt alles, wie es ist.
+                string ich;
+                using (WindowsIdentity wi = WindowsIdentity.GetCurrent()) ich = wi.User.Value;
+                if (!string.Equals(AufgabenSid(altXml, Helfer.Com.Hole(konto, "UserId") as string), ich, StringComparison.OrdinalIgnoreCase))
+                    return "die Aufgabe gilt für ein anderes Konto";
+
+                aktionen = Helfer.Com.Hole(definition, "Actions");
+                aktion = Helfer.Com.Hole(aktionen, "Item", 1);
+                if (Convert.ToInt32(Helfer.Com.Hole(aktion, "Type"), CultureInfo.InvariantCulture) != AktionProgrammstart)
+                    return "die Aufgabe startet kein Programm";
+                string pfad = ((Helfer.Com.Hole(aktion, "Path") as string) ?? "").Trim().Trim('"');
+                if (!string.Equals(pfad, exePath, StringComparison.OrdinalIgnoreCase))
+                    return "die Aufgabe startet „" + pfad + "“, nicht dieses Programm";
+                if (!Sammler.Quellen.Rechte.Erhoeht()) return "dafür braucht es Administratorrechte";
+
+                string sddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + ich + ")";
+                neu = Helfer.Com.Rufe(ordner, "RegisterTask", "\\" + name, StartTaskXml(exePath), TaskAnlegenOderErsetzen, null, null, AnmeldungInteraktiv, sddl);
+
+                // Nachlesen statt glauben: ohne Vollzugriff des Kontos waere der Schalter der Oberflaeche
+                // tot, und die Aufgabe truege nicht einmal mehr das Merkmal "veraltet". Dann zurueck.
+                string mangel = AufgabenMangel(ordner, name, ich);
+                if (mangel == null) return null;
+                zurueck = Helfer.Com.Rufe(ordner, "RegisterTask", "\\" + name, altXml, TaskAnlegenOderErsetzen, null, null, AnmeldungInteraktiv, null);
+                return mangel + "; die bisherige Aufgabe steht wieder";
+            }
+            finally
+            {
+                Helfer.Com.Freigeben(zurueck);
+                Helfer.Com.Freigeben(neu);
+                Helfer.Com.Freigeben(aktion);
+                Helfer.Com.Freigeben(aktionen);
+                Helfer.Com.Freigeben(konto);
+                Helfer.Com.Freigeben(definition);
+                Helfer.Com.Freigeben(aufgabe);
+                Helfer.Com.Freigeben(ordner);
+                Helfer.Com.Freigeben(dienst);
+            }
+        }
+
+        /// <summary>Liest die Aufgabe frisch: startet sie ohne Rechte, und hat das Konto Vollzugriff? null = ja.</summary>
+        static string AufgabenMangel(object ordner, string name, string sid)
+        {
+            object aufgabe = null, definition = null, konto = null;
+            try
+            {
+                aufgabe = Helfer.Com.Rufe(ordner, "GetTask", name);
+                definition = Helfer.Com.Hole(aufgabe, "Definition");
+                konto = Helfer.Com.Hole(definition, "Principal");
+                if (Convert.ToInt32(Helfer.Com.Hole(konto, "RunLevel"), CultureInfo.InvariantCulture) == StufeHoechste)
+                    return "die neue Aufgabe startet weiter mit Administratorrechten";
+                string dacl = Helfer.Com.Rufe(aufgabe, "GetSecurityDescriptor", NurDacl) as string;
+                return KontoHatVollzugriff(dacl, sid) ? null : "die neue Aufgabe gehört nicht dem Konto";
+            }
+            finally
+            {
+                Helfer.Com.Freigeben(konto);
+                Helfer.Com.Freigeben(definition);
+                Helfer.Com.Freigeben(aufgabe);
+            }
+        }
+
+        /// <summary>true, wenn die DACL (SDDL) der SID selbst Vollzugriff erlaubt und nichts verweigert.</summary>
+        internal static bool KontoHatVollzugriff(string sddl, string sid)
+        {
+            if (string.IsNullOrEmpty(sddl)) return false;
+            var acl = new System.Security.AccessControl.RawSecurityDescriptor(sddl).DiscretionaryAcl;
+            if (acl == null) return false;
+            bool voll = false;
+            foreach (var ace in acl)
+            {
+                var a = ace as System.Security.AccessControl.CommonAce;
+                if (a == null || !string.Equals(a.SecurityIdentifier.Value, sid, StringComparison.OrdinalIgnoreCase)) continue;
+                if (a.AceQualifier == System.Security.AccessControl.AceQualifier.AccessDenied) return false;
+                if (a.AceQualifier == System.Security.AccessControl.AceQualifier.AccessAllowed && (a.AccessMask & Vollzugriff) == Vollzugriff) voll = true;
+            }
+            return voll;
+        }
+
+        /// <summary>
+        /// SID des Kontos, unter dem die Aufgabe laeuft. Die Beschreibung (XML) traegt die SID; die
+        /// Eigenschaft UserId liefert denselben Eintrag als blossen Kontonamen (gemessen: "PC") und
+        /// ist nur der Rueckfall. Nicht aufloesbar = null, dann passt sie zu keinem Konto.
+        /// </summary>
+        internal static string AufgabenSid(string xml, string kontoname)
+        {
+            var m = Regex.Match(xml ?? "", @"<Principal\b.*?<UserId>\s*(S-1-[\d-]+)\s*</UserId>", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+            if (m.Success) return m.Groups[1].Value;
+            if (string.IsNullOrEmpty(kontoname)) return null;
+            if (kontoname.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)) return kontoname;
+            try { return ((SecurityIdentifier)new NTAccount(kontoname).Translate(typeof(SecurityIdentifier))).Value; }
+            catch (Exception) { return null; }
+        }
+
         /// <summary>
         /// Loescht die Selbststart-Aufgabe ("/Delete /F"), gedacht fuer den ERHOEHTEN Helfer
         /// (Kennung selbststart.loeschen, helfer/Katalog.cs): nur so wird die 8.0-Aufgabe mit

@@ -103,6 +103,12 @@ namespace WartungsToolbox.Kern
         [DataMember(Name = "parameter")] public Dictionary<string, string> Parameter = new Dictionary<string, string>();
         /// <summary>Gesetzt, wenn das System fragen statt handeln muss.</summary>
         [DataMember(Name = "frage")] public Frage Frage;
+        /// <summary>
+        /// Kennung, unter der der Nutzer diesen Befund abhaken kann ("kenne ich, nicht mehr melden");
+        /// null = nicht abhakbar. Sie traegt den Stand (Einordnung.Kennung): aendert er sich, meldet
+        /// sich der Befund wieder.
+        /// </summary>
+        [DataMember(Name = "abhaken", EmitDefaultValue = false)] public string Abhaken;
 
         public bool IstProblem { get { return Zustand == Kern.Zustand.Bad || Zustand == Kern.Zustand.Warn; } }
 

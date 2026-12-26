@@ -6,7 +6,7 @@ namespace WartungsToolbox.Kern.Regeln
     /// <summary>
     /// Ende der Sicherheitsupdates je Build UND Edition. Quelle: learn.microsoft.com
     /// "Windows 11 release information", "Windows 10 release information" und die
-    /// Lifecycle-Seiten der LTSC-Editionen, Stand 2026-09-08. Es gibt keine lokale
+    /// Lifecycle-Seiten der LTSC-Editionen, Stand 2026-12-26. Es gibt keine lokale
     /// Schnittstelle dafuer; die Tabellen muessen mit jedem Release gepflegt werden.
     ///
     /// Vier Spalten, weil dieselbe Buildnummer je Edition ein anderes Ende hat (gemessen an
@@ -27,7 +27,7 @@ namespace WartungsToolbox.Kern.Regeln
     /// </summary>
     public static class SupportEnde
     {
-        public const string Stand = "2026-09-08";
+        public const string Stand = "2026-12-26";
 
         public const string SpalteHomePro = "Home/Pro";
         public const string SpalteEnterprise = "Enterprise/Education";
@@ -46,6 +46,7 @@ namespace WartungsToolbox.Kern.Regeln
             { 22631, new DateTime(2025, 11, 11) },   // Windows 11 23H2
             { 26100, new DateTime(2026, 10, 13) },   // Windows 11 24H2 (letzte Version fuer SE)
             { 26200, new DateTime(2027, 10, 12) },   // Windows 11 25H2
+            { 26300, new DateTime(2028, 10, 10) },   // Windows 11 26H2 (ab 2026-09-29)
             { 28000, new DateTime(2028, 3, 14) },    // Windows 11 26H1 (Neugeraete ab 2026-02)
         };
 
@@ -59,6 +60,7 @@ namespace WartungsToolbox.Kern.Regeln
             { 22631, new DateTime(2026, 11, 10) },   // Windows 11 23H2
             { 26100, new DateTime(2027, 10, 12) },   // Windows 11 24H2
             { 26200, new DateTime(2028, 10, 10) },   // Windows 11 25H2
+            { 26300, new DateTime(2029, 10, 9) },    // Windows 11 26H2 (ab 2026-09-29)
             { 28000, new DateTime(2029, 3, 13) },    // Windows 11 26H1 (IoT Enterprise dort nicht angeboten)
         };
 

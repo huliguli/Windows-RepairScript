@@ -55,8 +55,8 @@
       "pfad": "\\\\?\\Volume{00000000-0000-0000-0000-000000000002}\\",
       "dateisystem": "NTFS",
       "typ": 3,
-      "groesseBytes": 2147483648000,
-      "freiBytes": 322122547200,
+      "groesseBytes": 536870912000,
+      "freiBytes": 80530636800,
       "health": 0,
       "opStatus": [
         2

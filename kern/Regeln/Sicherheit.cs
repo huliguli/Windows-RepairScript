@@ -393,12 +393,26 @@ namespace WartungsToolbox.Kern.Regeln
                 }
                 if (f.Schwere >= Schwellen.FundSchwereWarn && f.ZeitUtc != null && ctx.Innerhalb(f.ZeitUtc, Schwellen.FundTage))
                 {
+                    // Der Rat verlangt einen vollstaendigen Scan; ist er gelaufen, ist die Sache erledigt.
+                    // FullScanAge zaehlt volle Tage: "Alter + 1 <= Tage seit dem Fund" heisst sicher danach.
+                    int voll = d.VollscanAlterTage;
+                    if (voll >= 0 && voll != Schwellen.NieWert && her.HasValue && voll + 1 <= her.Value)
+                    {
+                        var g = Neu(e, "sicherheit.fund.geprueft." + name, Zustand.Ok,
+                            "Ein schwerer Fund ist beseitigt und nachgeprüft",
+                            "„" + name + "“ wurde" + wann + " gefunden und beseitigt; der vollständige Scan danach (" + Text.Vor(voll) + ") hat den PC durchgesehen.",
+                            null, "MSFT_MpThreat.SeverityID, MSFT_MpComputerStatus.FullScanAge",
+                            Messwert.Von(voll, "Tage seit dem vollständigen Scan", "nach dem Fund"));
+                        g.Detail.Add("CategoryID: " + f.Kategorie + ", InitialDetectionTime: " + f.ZeitUtc);
+                        continue;
+                    }
                     var b = Neu(e, "sicherheit.fund.schwer." + name, Zustand.Warn,
                         "Ein schwerer Fund wurde kürzlich beseitigt",
                         "„" + name + "“ (Schwere " + f.Schwere + " von 5) wurde" + wann + " gefunden und beseitigt; in den letzten " + Schwellen.FundTage + " Tagen zählt das noch als Warnung.",
-                        "Ein vollständiger Scan gibt Gewissheit, dass nichts zurückgeblieben ist.",
+                        "Ein vollständiger Scan („Windows-Sicherheit“ > „Viren- und Bedrohungsschutz“ > „Scanoptionen“) gibt Gewissheit, dass nichts zurückgeblieben ist; danach verschwindet diese Warnung.",
                         "MSFT_MpThreat.SeverityID",
                         Messwert.Von(f.Schwere, "SeverityID", ">= " + Schwellen.FundSchwereWarn + " in " + Schwellen.FundTage + " Tagen"));
+                    b.Abhaken = Einordnung.Kennung(b.Schluessel, f.ZeitUtc);
                     b.Detail.Add("CategoryID: " + f.Kategorie + ", InitialDetectionTime: " + f.ZeitUtc);
                 }
             }
@@ -438,6 +452,7 @@ namespace WartungsToolbox.Kern.Regeln
                         "Wenn das nicht gewollt ist: „Windows-Sicherheit“ > „Viren- und Bedrohungsschutz“ > „Ausschlüsse“ und den Eintrag entfernen.",
                         "MSFT_MpPreference.ExclusionPath", Messwert.Von(pfad, "Pfad", null));
                     b.Detail.Add("Nur gemeldet, nie entfernt: ein Ausschluss kann Absicht sein (Entwicklung, Spiele, Datensicherung).");
+                    b.Abhaken = Einordnung.Kennung(b.Schluessel);
                     continue;
                 }
                 if (TempOrdner.IsMatch(pfad))
@@ -735,11 +750,13 @@ namespace WartungsToolbox.Kern.Regeln
                 if (k.MicrosoftKonto == true) continue;
                 if (k.MicrosoftKonto == null) { e.Fehlend.Add("Kennwortpflicht von „" + name + "“ (Kontotyp nicht ermittelbar)"); continue; }
                 var w = Neu(e, "sicherheit.konto.ohnekennwort." + k.Rid, Zustand.Warn,
-                    "Ein Konto braucht kein Kennwort",
-                    "Für das lokale Konto „" + name + "“ ist kein Kennwort erforderlich; wer vor dem PC sitzt, kommt ohne Anmeldung hinein.",
-                    "Unter „Einstellungen“ > „Konten“ > „Anmeldeoptionen“ ein Kennwort vergeben.",
+                    "Für ein Konto ist kein Kennwort vorgeschrieben",
+                    "Das lokale Konto „" + name + "“ darf ohne Kennwort bestehen; ist keines gesetzt, kommt jeder, der vor dem PC sitzt, ohne Anmeldung hinein.",
+                    "Unter „Einstellungen“ > „Konten“ > „Anmeldeoptionen“ nachsehen, ob ein Kennwort gesetzt ist, und sonst eines vergeben.",
                     "Win32_UserAccount.PasswordRequired", Messwert.Von(0, "PasswordRequired", "1"));
                 w.Detail.Add("Kontotyp: lokal (LsaLookupUserAccountType = 1), nicht mit einem Microsoft-Konto verbunden.");
+                w.Detail.Add("PasswordRequired = 0 heißt nur, dass Windows kein Kennwort verlangt; ob trotzdem eines gesetzt ist, verrät Windows nicht.");
+                w.Abhaken = Einordnung.Kennung(w.Schluessel);
                 w.Detail.Add("RID: " + k.Rid + ", Administrator: " + k.Admin + ", Disabled: " + k.Deaktiviert);
             }
         }

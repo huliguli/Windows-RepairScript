@@ -1,5 +1,56 @@
 # Changelog
 
+## [8.4.0] - 2026-12-26
+
+Weniger Fehlalarme. Grundlage sind 170 aufgezeichnete Läufe auf einem PC, der in Ordnung ist: ein
+Teil der Meldungen war falsch, ein anderer Teil richtig, aber seit Monaten bekannt und nicht
+wegzubekommen. Falsche Meldungen sind an der Regel behoben, bekannte lassen sich jetzt abhaken.
+
+### Neu
+
+- **„Nicht mehr melden“ an der Karte.** Wer einen Punkt kennt und so lassen will, hakt ihn ab. Er
+  zählt dann nicht mehr und steht gesammelt unter „Punkte haben Sie abgehakt“, dort mit „Wieder
+  melden“. Kommt ein neuer Vorfall dazu (der nächste Blauschirm, der nächste Fund) oder wird es
+  deutlich mehr, meldet sich das Programm von selbst wieder. Ein volles Laufwerk oder ein
+  abgeschalteter Schutz lassen sich nicht abhaken.
+- **„Noch einmal fragen“ bei beantworteten Fragen.** Eine Antwort wie „Ja, so lassen“ ließ sich
+  bisher nicht zurücknehmen.
+- **Der Verlauf nennt, was gefunden wurde.** Statt nur einer Zahl stehen dort die Titel der ersten
+  drei Punkte und die Dauer der Prüfung.
+
+### Behoben
+
+- **Große Laufwerke mit viel freiem Platz gelten nicht mehr als knapp.** Bisher zählte allein der
+  Anteil: 180 GB frei auf 2 TB waren „zu voll“. Jetzt kommt die Warnung unter 20 % nur bei weniger
+  als 100 GB, das Problem unter 10 % nur bei weniger als 50 GB. Unter 10 GB ist es immer eines.
+- **Kein Alarm über Geräte und Netz direkt nach dem Einschalten.** In den ersten 10 Minuten sind
+  manche Geräte und das Netz noch nicht bereit. Solche Punkte stehen dann als „nicht
+  feststellbar“ da, und die Startseite misst von selbst ein zweites Mal.
+- **Ein Update, das inzwischen installiert ist, „schlägt“ nicht mehr „immer wieder fehl“.** Zwei
+  Fehlversuche standen bisher wochenlang da, auch wenn der dritte gelang.
+- **Ein beseitigter Schädling gilt nach einem vollständigen Scan als erledigt.** Bisher blieb die
+  Warnung 30 Tage stehen, obwohl der Rat befolgt war.
+- **„Windows-Dateien reparieren“ steht nur noch da, wo etwas dafür spricht.** Bei einem
+  Programmabsturz erscheint die Maßnahme, wenn das Programm zu Windows gehört oder derselbe
+  Windows-Baustein in mindestens zwei Programmen abstürzt.
+- **Der Autostart aus Version 8.0 startet nicht mehr mit Administratorrechten.** Wer „Mit dem PC
+  starten“ damals eingeschaltet hatte, bekam das Programm bei jeder Anmeldung mit vollen Rechten und
+  konnte das nur von Hand ändern. Das Programm stellt die Aufgabe jetzt selbst um.
+- **Software-Geräte sind eine Warnung, kein Ausfall.** Einträge, die ein Programm angelegt hat
+  (etwa ein nachgebildetes Gamepad), sind kein defektes Bauteil.
+- **Konten ohne Kennwortpflicht heißen nicht mehr „ohne Kennwort“.** Windows verrät nur, dass kein
+  Kennwort verlangt wird, nicht, ob eines gesetzt ist.
+- **Das Supportende von Windows 11, Build 26300, ist bekannt.** Bisher stand dort „nicht
+  feststellbar“.
+
+### Gut zu wissen
+
+- **Nach der Umstellung des Autostarts fragt Windows wieder nach.** Das Programm läuft dann ohne
+  Administratorrechte; sobald etwas geändert werden soll, kommt einmal die Nachfrage von Windows.
+- **Ist der Schnellstart von Windows an, zählen die 10 Minuten seit dem letzten Neustart.** Windows
+  setzt die Startzeit beim Herunterfahren mit Schnellstart nicht zurück; die Schonfrist gilt dann
+  nur nach „Neu starten“.
+
 ## [8.3.1] - 2026-11-10
 
 Das Aufräumen lässt jetzt die Dateien liegen, die eine laufende Installation noch braucht. Anlass
