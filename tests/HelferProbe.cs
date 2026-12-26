@@ -183,6 +183,7 @@ namespace WartungsToolbox
                 Ist("Grundmenge: 8.0-Aufgabe angelegt", rc == 0 && AufgabeDa(name), "Exit " + rc);
                 OhneRechteLoeschen(name);
                 Ist("Gegenprobe: ohne Administratorrechte laesst sich die 8.0-Aufgabe NICHT loeschen", AufgabeDa(name), "");
+                string xml80 = AufgabeXml(name);
 
                 string fremdeExe = Scheduler.StartTaskErhoehtErneuern(name, exe + ".andere");
                 Ist("Aufgabe eines anderen Programms bleibt", fremdeExe != null && fremdeExe.Contains("nicht dieses Programm") && AufgabeXml(name).Contains("HighestAvailable"), fremdeExe ?? "null");
@@ -195,6 +196,16 @@ namespace WartungsToolbox
                 Ist("der Ausloeser gilt nur fuer das eigene Konto", Regex.IsMatch(neu, @"<LogonTrigger>.*?<UserId>.+?</UserId>.*?</LogonTrigger>", RegexOptions.Singleline), "");
                 string nochmal = Scheduler.StartTaskErhoehtErneuern(name, exe);
                 Ist("ein zweiter Lauf fasst sie nicht mehr an", nochmal != null && nochmal.Contains("nicht mit Administratorrechten"), nochmal ?? "null");
+
+                // Der Rueckweg: die alte Aufgabe startet wieder erhoeht, also darf das Konto sie nicht
+                // mehr aendern. Bliebe das Schreibrecht der neuen stehen, koennte jedes Programm des
+                // Kontos sich ueber sie Administratorrechte holen.
+                Scheduler.AufgabeZuruecksetzenFuerProbe(name, xml80);
+                Ist("Rueckweg: die alte Aufgabe steht wieder", AufgabeXml(name).Contains("HighestAvailable"), "");
+                OhneRechteLoeschen(name);
+                Ist("Rueckweg: ohne Administratorrechte laesst sie sich wieder NICHT loeschen", AufgabeDa(name), "");
+                grund = Scheduler.StartTaskErhoehtErneuern(name, exe);
+                Ist("nach dem Rueckweg noch einmal ersetzt", grund == null, grund ?? "");
 
                 OhneRechteLoeschen(name);
                 Ist("ohne Administratorrechte laesst sich die neue Aufgabe loeschen", !AufgabeDa(name), "");

@@ -161,10 +161,15 @@ namespace WartungsToolbox
         // Warnung 65-mal im Protokoll (bis 26.12.2026), und die App lief immer erhoeht, aus einem
         // Ordner, den jedes Programm des Kontos beschreiben darf.
         //
-        // Der Ausweg ist die Schnittstelle der Aufgabenplanung: RegisterTask nimmt eine
-        // Sicherheitsbeschreibung mit. Die neue Aufgabe startet ohne Rechte (StartTaskXml), und das
-        // Konto selbst bekommt Vollzugriff, genau wie bei einer Aufgabe, die es selbst anlegt; der
-        // Schalter "Mit dem PC starten" geht danach ohne Administratorrechte.
+        // Der Ausweg ist die Schnittstelle der Aufgabenplanung: sie setzt auch die Rechte an der
+        // Aufgabe. Die neue Aufgabe startet ohne Rechte (StartTaskXml), und das Konto selbst bekommt
+        // Vollzugriff, genau wie bei einer Aufgabe, die es selbst anlegt; der Schalter "Mit dem PC
+        // starten" geht danach ohne Administratorrechte.
+        //
+        // Zwei Schritte in fester Reihenfolge: erst die Aufgabe umstellen und nachlesen, dass sie
+        // ohne Rechte startet, dann das Konto schreiben lassen. Andersherum stuende kurz eine
+        // erhoeht startende Aufgabe da, die jedes Programm des Kontos aendern darf. Beim Zuruecksetzen
+        // deshalb umgekehrt: erst dem Konto das Schreiben nehmen, dann die alte Aufgabe.
 
         /// <summary>TASK_CREATE_OR_UPDATE: anlegen oder ersetzen.</summary>
         const int TaskAnlegenOderErsetzen = 6;
@@ -172,8 +177,14 @@ namespace WartungsToolbox
         const int StufeHoechste = 1;
         /// <summary>DACL_SECURITY_INFORMATION fuer IRegisteredTask.GetSecurityDescriptor.</summary>
         const int NurDacl = 4;
-        /// <summary>FILE_ALL_ACCESS ("FA"): Lesen, Aendern, Ausfuehren, Loeschen.</summary>
-        const int Vollzugriff = 0x1F01FF;
+        /// <summary>
+        /// TASK_DONT_ADD_PRINCIPAL_ACE. Ohne dieses Bit entfernt der Dienst beim Aktualisieren den
+        /// Eintrag des Kontos aus der mitgegebenen DACL und setzt seinen eigenen, der nur Lesen
+        /// erlaubt (so gescheitert im CI-Lauf 51933659156, 26.12.2026).
+        /// </summary>
+        const int OhneEintragDesDienstes = 0x10;
+        /// <summary>Was Windows Administratoren und SYSTEM an Aufgaben selbst gibt; "FA" enthaelt es ganz.</summary>
+        const int Vollzugriff = 0x1F019F;
 
         /// <summary>
         /// Ersetzt die 8.0-Aufgabe durch eine ohne Rechte, aus dem erhoehten Host. true = steht und
@@ -202,7 +213,7 @@ namespace WartungsToolbox
 
         static string StartTaskErhoehtErneuernCom(string name, string exePath)
         {
-            object dienst = null, ordner = null, aufgabe = null, definition = null, konto = null, aktionen = null, aktion = null, neu = null, zurueck = null;
+            object dienst = null, ordner = null, aufgabe = null, definition = null, konto = null, aktionen = null, aktion = null, neu = null;
             try
             {
                 dienst = Helfer.Com.Neu("Schedule.Service");
@@ -233,19 +244,27 @@ namespace WartungsToolbox
                     return "die Aufgabe startet „" + pfad + "“, nicht dieses Programm";
                 if (!Sammler.Quellen.Rechte.Erhoeht()) return "dafür braucht es Administratorrechte";
 
-                string sddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + ich + ")";
-                neu = Helfer.Com.Rufe(ordner, "RegisterTask", "\\" + name, StartTaskXml(exePath), TaskAnlegenOderErsetzen, null, null, AnmeldungInteraktiv, sddl);
-
                 // Nachlesen statt glauben: ohne Vollzugriff des Kontos waere der Schalter der Oberflaeche
                 // tot, und die Aufgabe truege nicht einmal mehr das Merkmal "veraltet". Dann zurueck.
-                string mangel = AufgabenMangel(ordner, name, ich);
+                string mangel;
+                try
+                {
+                    neu = Helfer.Com.Rufe(ordner, "RegisterTask", "\\" + name, StartTaskXml(exePath), TaskAnlegenOderErsetzen, null, null, AnmeldungInteraktiv, null);
+                    mangel = AufgabenMangel(ordner, name, null);
+                    if (mangel == null)
+                    {
+                        RechteSetzen(ordner, name, ich, true);
+                        mangel = AufgabenMangel(ordner, name, ich);
+                    }
+                }
+                catch (Exception ex) { mangel = Grund(ex); }
                 if (mangel == null) return null;
-                zurueck = Helfer.Com.Rufe(ordner, "RegisterTask", "\\" + name, altXml, TaskAnlegenOderErsetzen, null, null, AnmeldungInteraktiv, null);
+                try { AufgabeZuruecksetzen(ordner, name, altXml, ich); }
+                catch (Exception ex) { return mangel + "; die bisherige Aufgabe ließ sich nicht wiederherstellen: " + Grund(ex); }
                 return mangel + "; die bisherige Aufgabe steht wieder";
             }
             finally
             {
-                Helfer.Com.Freigeben(zurueck);
                 Helfer.Com.Freigeben(neu);
                 Helfer.Com.Freigeben(aktion);
                 Helfer.Com.Freigeben(aktionen);
@@ -257,7 +276,46 @@ namespace WartungsToolbox
             }
         }
 
-        /// <summary>Liest die Aufgabe frisch: startet sie ohne Rechte, und hat das Konto Vollzugriff? null = ja.</summary>
+        /// <summary>
+        /// Rechte an der Aufgabe: SYSTEM und Administratoren immer Vollzugriff, das Konto
+        /// Vollzugriff (schreiben) oder nur Lesen.
+        /// </summary>
+        static void RechteSetzen(object ordner, string name, string sid, bool schreiben)
+        {
+            object aufgabe = Helfer.Com.Rufe(ordner, "GetTask", name);
+            try { Helfer.Com.Rufe(aufgabe, "SetSecurityDescriptor", AufgabenSddl(sid, schreiben), OhneEintragDesDienstes); }
+            finally { Helfer.Com.Freigeben(aufgabe); }
+        }
+
+        static string AufgabenSddl(string sid, bool schreiben)
+        {
+            return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;" + (schreiben ? "FA" : "FR") + ";;;" + sid + ")";
+        }
+
+        /// <summary>Die alte, erhoeht startende Aufgabe wieder herstellen; vorher verliert das Konto das Schreibrecht.</summary>
+        static void AufgabeZuruecksetzen(object ordner, string name, string xml, string sid)
+        {
+            RechteSetzen(ordner, name, sid, false);
+            object alt = Helfer.Com.Rufe(ordner, "RegisterTask", "\\" + name, xml, TaskAnlegenOderErsetzen | OhneEintragDesDienstes, null, null, AnmeldungInteraktiv, AufgabenSddl(sid, false));
+            Helfer.Com.Freigeben(alt);
+        }
+
+        /// <summary>Testnaht: der Rueckweg allein (tests\HelferProbe.cs, nur in der CI und nur mit Wegwerf-Namen).</summary>
+        internal static void AufgabeZuruecksetzenFuerProbe(string name, string xml)
+        {
+            string ich;
+            using (WindowsIdentity wi = WindowsIdentity.GetCurrent()) ich = wi.User.Value;
+            object dienst = Helfer.Com.Neu("Schedule.Service"), ordner = null;
+            try
+            {
+                Helfer.Com.Rufe(dienst, "Connect", Type.Missing, Type.Missing, Type.Missing, Type.Missing);
+                ordner = Helfer.Com.Rufe(dienst, "GetFolder", "\\");
+                AufgabeZuruecksetzen(ordner, name, xml, ich);
+            }
+            finally { Helfer.Com.Freigeben(ordner); Helfer.Com.Freigeben(dienst); }
+        }
+
+        /// <summary>Liest die Aufgabe frisch: startet sie ohne Rechte, und (mit sid) hat das Konto Vollzugriff? null = ja.</summary>
         static string AufgabenMangel(object ordner, string name, string sid)
         {
             object aufgabe = null, definition = null, konto = null;
@@ -268,8 +326,10 @@ namespace WartungsToolbox
                 konto = Helfer.Com.Hole(definition, "Principal");
                 if (Convert.ToInt32(Helfer.Com.Hole(konto, "RunLevel"), CultureInfo.InvariantCulture) == StufeHoechste)
                     return "die neue Aufgabe startet weiter mit Administratorrechten";
+                if (sid == null) return null;
                 string dacl = Helfer.Com.Rufe(aufgabe, "GetSecurityDescriptor", NurDacl) as string;
-                return KontoHatVollzugriff(dacl, sid) ? null : "die neue Aufgabe gehört nicht dem Konto";
+                return KontoHatVollzugriff(dacl, sid) ? null
+                    : "die neue Aufgabe lässt sich vom Konto nicht ändern (Rechte: " + (dacl ?? "nicht lesbar").Replace(sid, "Konto") + ")";
             }
             finally
             {

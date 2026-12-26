@@ -2975,7 +2975,7 @@ try {
         $echt = @($ausgabe | Where-Object { $_ -match 'laeuft mit echten Aufgaben' }).Count -gt 0
         $selbstModus = $(if ($echt) { 'mit echten Aufgaben' } else { 'ohne echte Aufgaben' }) + ", $anzahl Teilpruefungen"
         if ($env:GITHUB_ACTIONS -eq 'true' -and -not $echt) { $hits += "In der CI muss die Probe echte Aufgaben anlegen (nicht erhoeht?)" }
-        $mindest = $(if ($echt) { 18 } else { 7 })
+        $mindest = $(if ($echt) { 23 } else { 7 })
         if ($anzahl -lt $mindest) { $hits += "Nur $anzahl Teilpruefungen gelaufen (erwartet mindestens $mindest)" }
     }
 }
