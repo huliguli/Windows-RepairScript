@@ -1,7 +1,8 @@
 # Bauen, signieren, veröffentlichen, aktualisieren
 
 Das Pendant zur `DEPLOYMENT.md` der Webprojekte, für ein Desktop-Werkzeug. Was hier steht,
-ist der Weg, den jedes Release nimmt. Stand: v8.4.0 (Befunde abhaken über
+ist der Weg, den jedes Release nimmt. Stand: v8.5.0 (Hilfe nach Themen in
+`kern/Hilfe.cs`, Schutzpunkte in `kern/Schutz.cs`, Bündel in `host/HilfeFlow.cs`; aus 8.4.0: Befunde abhaken über
 `kern/Regeln/Einordnung.cs`, Schonfrist nach dem Einschalten, Autostart aus 8.0 wird im erhöhten
 Start ersetzt; aus 8.3.1: Aufräumen mit Altersgrenze und Sperre bei
 ausstehendem Neustart oder laufender Update-Installation, Liste der gelöschten Dateien im
@@ -102,7 +103,8 @@ Windows 10 und 11 ab Werk steckt; die fertige EXE braucht keine Laufzeit-Install
 .\build.ps1 -Release          # dieselbe EXE; -Release ändert nur die Abschlusszeile
 .\build.ps1 -Release -Sign    # signiert (cert\, Passwort aus WW_CERT_PASSWORD oder Abfrage)
 .\tools\bau-kern.ps1          # bin\aufzeichnen.exe: Sammler + Regeln ohne Oberfläche, ohne Helfer
-.\tests\run-tests.ps1         # alle Prüfungen, Rückgabewert 0 = grün
+.\tests\run-tests.ps1         # alle Prüfungen am Stück wie in der CI, Rückgabewert 0 = grün
+.\tools\lauf-suite.ps1        # dieselben Prüfungen in drei Teilen gleichzeitig (rund 40 statt 90 s)
 ```
 
 Drei Dinge, die der Bau seit 8.1 immer tut, unabhängig von `-Release`:
@@ -129,7 +131,7 @@ Roslyn-Compiler im SDK und die net48-Referenzassemblies.
 
 - **Kernproben** (`tools\lauf-proben.ps1`): die Regeln gegen aufgezeichnete Systembilder in
   `tests\aufzeichnungen\gepflanzt-*.json` (handgeschriebene Bilder, über 10.000 Zusicherungen
-  in elf Probenklassen), darunter die Fehlerfälle, die ein Reparaturwerkzeug falsch behandeln
+  in zwölf Probenklassen), darunter die Fehlerfälle, die ein Reparaturwerkzeug falsch behandeln
   könnte (absichtlich deaktiviertes Gerät, SMART-Warnung, englisches System). Seit 8.2 dazu
   `MassnahmenProben`: jede Kennung, die eine Regel anhängt, steht im Katalog; jeder Eintrag hat
   Stufe, Art, Texte und Nachweis; Vorher/Nachher-Paare `gepflanzt-massnahmen-<kennung>-*.json`
@@ -207,12 +209,12 @@ sie die 4 Sicherungsfälle aus §8.2 Punkt 2 mitträgt, siehe die Abweichung in 
 | Selbststart-Aufgabe aus 8.0 (`HelferProbe`, Gruppe `selbststart`) | Überall: Auswertung der Aufgabenrechte und der Konto-SID. In der CI erhöht zusätzlich mit echten Aufgaben unter einem Wegwerf-Namen: Aufgabe wie aus 8.0 anlegen, ohne Administratorrechte nicht löschbar (Gegenprobe), ersetzen, zurücksetzen (wieder nicht löschbar), noch einmal ersetzen, danach ohne Administratorrechte löschbar. Auf dem eigenen PC entstehen keine Aufgaben |
 | DLL-Suchpfad: System32 vor dem Programmordner | EXE-Kopie samt `ui\` und den drei WebView2-DLLs im Testordner, `%SystemRoot%\System32\version.dll` daneben als `dwmapi.dll` und `cryptbase.dll` (beides keine KnownDlls; `wintrust.dll` bewiese nichts), Start mit `--shot <png> --view start --shotwait 3000`, nach 2 s die Modulliste des Prozesses: `dwmapi.dll` und `cryptbase.dll` aus `System32`, `WebView2Loader.dll` aus dem Testordner, Exit 0, PNG > 10 KB; Grep `DefaultDllImportSearchPaths(DllImportSearchPath.System32)` in `src\AssemblyInfo.cs` und kein `AddDllDirectory` in `host\Program.cs` |
 
-Die Prüfung „Kernproben“ verlangt seit 8.4 `, 11 Probenklassen`; die Prüfung „Host startet
+Die Prüfung „Kernproben“ verlangt seit 8.5 `, 12 Probenklassen` (neu: `HilfeProben`); die Prüfung „Host startet
 keine Werkzeuge selbst“ kennt drei erlaubte `Process.Start`-Stellen (runas Helfer, runas
 Installer, Neustart nach dem Update nicht erhöht in `host\Program.cs`, genau eine dort).
 
 Die Prüfungen aus 8.1 (bin-Frische, Manifest, Schichtregel, Trockenlauf und Ablehnungen der
-M2-Kennungen, Pipe, Startprüfung, Laufzeitordner) und 8.2 bleiben (61); dazu 9 mit 8.3 und eine mit 8.4 (Selbststart-Aufgabe); `$erwartet` = 71
+M2-Kennungen, Pipe, Startprüfung, Laufzeitordner) und 8.2 bleiben (61); dazu 9 mit 8.3, eine mit 8.4 (Selbststart-Aufgabe) und eine mit 8.5 (Hilfe und Schutz); `$erwartet` = 72
 wird am Ende gegen die gelaufenen Prüfungen gehalten, und alle Zeilen des Skripts bleiben ASCII (5.1 liest ANSI,
 Umlaute nur als `\u`-Muster in Regexen). Vor einem Suite-Lauf gehören Reste paralleler Bauten
 (`bin\<guid>_WindowsWartung.exe`) gelöscht und die EXE frisch gebaut (bin-Frische).

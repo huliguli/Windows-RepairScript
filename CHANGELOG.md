@@ -1,5 +1,49 @@
 # Changelog
 
+## [8.5.0] - 2026-12-26
+
+Mehr Hilfe, mehr Schutz, eine gründlichere Reparatur. Bisher half das Programm nur bei dem, was die
+Prüfung selbst fand. Wer kein Internet, keinen Ton oder eine hängende Taskleiste hat, bekommt jetzt
+einen eigenen Weg.
+
+### Neu
+
+- **„Etwas geht nicht?“ auf der Startseite.** Acht Themen: Internet, Ton, Drucker, Suche und Startmenü,
+  Windows-Update, Apps, langsamer PC, Abstürze. Sie bekommen einen Schritt nach dem anderen, passend
+  zu dem, was die Messung auf Ihrem PC zeigt, und nach jedem die Frage, ob es wieder geht. Der
+  Verlauf merkt sich, welcher Schritt geholfen hat.
+- **„Schutz verstärken“.** Acht Schutzfunktionen, die Windows mitbringt und die oft aus sind: etwa gegen
+  Beipack-Programme, gegen Einfallswege aus Mail und Office, gegen den Diebstahl von Kennwörtern und
+  gegen die Masche mit Windows+R. Bei jeder steht, was sie im Alltag kostet. Eingeschaltet wird nur,
+  was Sie anklicken; „Rückgängig“ stellt den alten Wert wieder her.
+- **Mehreres auf einmal beheben.** Findet die Prüfung mindestens 2 Punkte mit einer umkehrbaren oder
+  gefahrlosen Maßnahme, wählen Sie aus einer Liste aus, statt jede einzeln zu starten. Vorgewählt ist
+  nur, was gefahrlos ist. Was sich nicht umkehren lässt, läuft weiter nur einzeln und mit Häkchen.
+- **Hängende Windows-Teile neu starten, ohne den PC neu zu starten:** die Tondienste, einen
+  Netzwerkanschluss oder Taskleiste und Startmenü.
+- **Die Rettungsumgebung wird geprüft.** Ist sie abgeschaltet, fehlen im Notfall die Startreparatur und
+  „PC zurücksetzen“. Das Programm meldet das und kann sie wieder einschalten.
+
+### Verbessert
+
+- **Die Reparatur der Windows-Dateien gibt nicht mehr beim ersten Hindernis auf.** Reißt die Verbindung zu
+  Microsoft ab, folgt nach 10 Sekunden ein zweiter Versuch. Bleiben Dateien beschädigt, obwohl der
+  Vorrat von Windows wieder in Ordnung ist, läuft ein zweiter Durchgang.
+- **Das Ergebnis der Reparatur nennt Dateien und Gründe.** Statt „einige Dateien ließen sich nicht
+  reparieren“ stehen dort die Namen, und zu den häufigsten Fehlercodes steht, was sie bedeuten und was
+  hilft.
+- **Ist die Reparatur ausgereizt, zeigt das Programm den letzten Weg:** Windows über sich selbst neu
+  installieren, Dateien und Programme bleiben. Ab Windows 11, Version 22H2, öffnet ein Knopf die
+  passende Seite der Einstellungen.
+
+### Gut zu wissen
+
+- **Fünf der acht Schutzfunktionen gehören zu Windows Defender.** Läuft ein anderes Virenschutzprogramm,
+  zeigt das Programm sie als gesperrt und sagt, warum. Die Sperre von Betrugsseiten in jedem Programm
+  nennt Microsoft nur für Windows Pro und Enterprise; auf Windows Home bleibt sie aus.
+- **Verwaltet eine Firma den PC, gewinnt deren Vorgabe.** Das Programm liest nach jeder Änderung nach und
+  meldet, wenn sie nicht gegriffen hat.
+
 ## [8.4.0] - 2026-12-26
 
 Weniger Fehlalarme. Grundlage sind 170 aufgezeichnete Läufe auf einem PC, der in Ordnung ist: ein

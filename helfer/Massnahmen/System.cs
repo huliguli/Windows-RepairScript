@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -36,7 +37,7 @@ namespace WartungsToolbox.Helfer
     /// Werte fuer den Host: dism.zustand (healthy|repairable|nonrepairable|fehler), dism.hresult (hex),
     /// dism.dauerS, bei der Reparatur dism.repariert ("1", wenn RestoreHealth 0 lieferte und der
     /// folgende CheckImageHealth healthy meldet), sfc.exit, sfc.zustand (ohneBefund|repariert|
-    /// nichtRepariert|fehler), neustart = "1" bei sfc-Exit 3010 oder einer [SR]-Zeile mit "pending".
+    /// nichtRepariert|fehler), sfc.dateien und sfc.dateienAnzahl (nur bei nichtRepariert), neustart = "1" bei sfc-Exit 3010 oder einer [SR]-Zeile mit "pending".
     /// dism.exit und dism.ausgabe bleiben als Uebergang fuer den Host von 8.2 stehen (englische
     /// Ergebniszeile, die Explain.ForOutput kennt); der Host von 8.3 liest dism.zustand.
     ///
@@ -50,6 +51,7 @@ namespace WartungsToolbox.Helfer
         const int SfcVerifyMs = 30 * 60 * 1000;
         const int DismRestoreMs = 40 * 60 * 1000;
         const int SfcScanMs = 40 * 60 * 1000;
+        const int DismPauseSek = 10;
         const int RestoreComputerMs = 10 * 60 * 1000;
         const int ShutdownMs = 60 * 1000;
 
@@ -83,12 +85,31 @@ namespace WartungsToolbox.Helfer
 
             k.Melde(2, 4, "Fehlende Windows-Bausteine werden neu geholt");
             DismApi.Ergebnis dism = DismApi.Reparieren(k, DismRestoreMs);
+            // Abgerissene Verbindung, Zeitueberschreitung (kern/Reparatur.cs): genau ein zweiter
+            // Versuch nach einer kurzen Pause, bevor der Nutzer von Hand neu anfangen muss.
+            Fehlerdeutung deutung = Reparatur.Deuten((uint)dism.Hresult);
+            if (!k.IstAbgebrochen && deutung != null && deutung.Voruebergehend)
+            {
+                k.Schreibe("   " + deutung.Bedeutung + " Zweiter Versuch in " + DismPauseSek + " Sekunden.", "warn");
+                for (int i = 0; i < DismPauseSek && !k.IstAbgebrochen; i++) Thread.Sleep(1000);
+                if (!k.IstAbgebrochen) dism = DismApi.Reparieren(k, DismRestoreMs);
+            }
             DismWerte(k, dism, true);
             if (k.IstAbgebrochen) return;
 
             k.Melde(3, 4, "Beschädigte Windows-Dateien werden ersetzt");
             SfcStand sfc = Sfc(k, "/scannow", SfcScanMs);
             if (k.IstAbgebrochen) return;
+            // Blieben Dateien beschaedigt, obwohl der Komponentenspeicher jetzt in Ordnung ist, hat ein
+            // zweiter Durchgang Aussicht: der erste ersetzt oft erst das, worauf der zweite aufbaut.
+            // Ist der Speicher selbst kaputt, faende SFC auch beim zweiten Mal keine Vorlage.
+            if (!k.Trocken && sfc.Zustand == "nichtRepariert" && dism.Hresult == 0 && dism.Zustand == DismApi.Healthy)
+            {
+                k.Melde(3, 4, "Noch einmal: " + sfc.Anzahl + " Windows-Dateien ließen sich beim ersten Mal nicht ersetzen");
+                k.Schreibe("   Zweiter Durchgang, weil der erste nicht alles ersetzen konnte.", "warn");
+                sfc = Sfc(k, "/scannow", SfcScanMs);
+                if (k.IstAbgebrochen) return;
+            }
             // Schritt 4 von 4 ("Das Ergebnis wird zusammengestellt") ist die Messung im Host.
 
             if (k.Trocken)
@@ -141,7 +162,8 @@ namespace WartungsToolbox.Helfer
         {
             if (e.Abgebrochen) return "DISM wurde abgebrochen.";
             if (e.Hresult != 0)
-                return "DISM meldete den Fehler 0x" + e.Hresult.ToString("X8") + (string.IsNullOrEmpty(e.Meldung) ? "" : " (" + Massnahmenbau.Kurz(e.Meldung) + ")") + ".";
+                return "DISM meldete den Fehler 0x" + e.Hresult.ToString("X8") + (string.IsNullOrEmpty(e.Meldung) ? "" : " (" + Massnahmenbau.Kurz(e.Meldung) + ")") + "."
+                    + (Reparatur.Deuten((uint)e.Hresult) == null ? "" : " " + Reparatur.Deuten((uint)e.Hresult).Bedeutung);
             switch (e.Zustand)
             {
                 case DismApi.Healthy:
@@ -165,6 +187,9 @@ namespace WartungsToolbox.Helfer
             public string Zustand;     // ohneBefund | repariert | nichtRepariert | fehler
             public int Zeilen;         // [SR]-Zeilen des eigenen Laufs
             public int NichtRepariert; // Zeilen "Cannot repair" / "Could not reproject"
+            public readonly List<string> Dateien = new List<string>();   // Namen aus "Cannot repair member file", jeder 1-mal
+            /// <summary>Betroffene Dateien: CBS schreibt dieselbe Datei mehrmals, deshalb zaehlen die Namen, wenn welche dastehen.</summary>
+            public int Anzahl { get { return Dateien.Count > 0 ? Dateien.Count : NichtRepariert; } }
             public bool Pending;
         }
 
@@ -190,6 +215,9 @@ namespace WartungsToolbox.Helfer
                 if (stand.Pending) k.Werte["neustart"] = "1";
             }
             k.Werte["sfc.zustand"] = stand.Zustand;
+            // Immer neu gesetzt: nach dem zweiten Durchgang gelten nur noch dessen Dateien.
+            k.Werte["sfc.dateien"] = stand.Zustand == "nichtRepariert" ? string.Join(", ", stand.Dateien.Take(Reparatur.DateienMax)) : "";
+            k.Werte["sfc.dateienAnzahl"] = stand.Zustand == "nichtRepariert" ? stand.Anzahl.ToString(CultureInfo.InvariantCulture) : "";
             k.Schreibe("   SFC: " + SfcSatz(stand), stand.Zustand == "ohneBefund" || stand.Zustand == "repariert" ? "good" : "warn");
             if (k.Protokoll != null)
                 k.Protokoll.Schreibe(Protokoll.Helfer, Protokoll.Schritt, "sfc", "SFC-Zustand aus CBS.log: " + stand.Zustand,
@@ -203,7 +231,8 @@ namespace WartungsToolbox.Helfer
             {
                 case "ohneBefund": return "SFC fand in " + s.Zeilen + " Protokollzeilen keine beschädigte Windows-Datei.";
                 case "repariert": return "SFC hat beschädigte Windows-Dateien ersetzt" + (s.Pending ? "; der Abschluss braucht 1 Neustart." : ".");
-                case "nichtRepariert": return "SFC konnte " + s.NichtRepariert + " Datei(en) nicht reparieren (CBS.log, Zeilen mit „Cannot repair“).";
+                case "nichtRepariert": return "SFC konnte " + (s.Anzahl == 1 ? "1 Datei" : s.Anzahl + " Dateien") + " nicht reparieren"
+                    + (s.Dateien.Count == 0 ? " (CBS.log, Zeilen mit „Cannot repair“)." : ": " + string.Join(", ", s.Dateien.Take(5)) + (s.Dateien.Count > 5 ? " und " + (s.Dateien.Count - 5) + " weitere." : "."));
                 default:
                     return s.Exit < 0
                         ? "SFC lief nicht bis zum Ende (Exit " + s.Exit + ")."
@@ -244,7 +273,11 @@ namespace WartungsToolbox.Helfer
                         stand.Zeilen++;
                         string text = m.Groups[2].Value;
                         if (text.StartsWith("Cannot repair", StringComparison.OrdinalIgnoreCase) || text.StartsWith("Could not reproject", StringComparison.OrdinalIgnoreCase))
+                        {
                             stand.NichtRepariert++;
+                            string datei = Reparatur.Dateiname(text);
+                            if (datei != null && !stand.Dateien.Contains(datei, StringComparer.OrdinalIgnoreCase)) stand.Dateien.Add(datei);
+                        }
                         else if (text.StartsWith("Repairing corrupted file", StringComparison.OrdinalIgnoreCase))
                             repariert = true;
                         else

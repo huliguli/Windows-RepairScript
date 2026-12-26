@@ -55,6 +55,7 @@ namespace WartungsToolbox.Kern.Regeln
         public const string MSpotfix = "volume.spotfix";
         public const string MReparatur = "volume.reparatur";
         public const string MPunktAnlegen = "systemschutz.punkt.anlegen";
+        public const string MRettung = "systemschutz.rettung.einschalten";
 
         /// <summary>GptType der EFI-Systempartition, der Wiederherstellungspartition und der Microsoft-Reserved-Partition (MSFT_Partition-Doku).</summary>
         const string GptEsp = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", GptRecovery = "de94bba4-06d1-4d40-a16a-bfd50179d6ac", GptMsr = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
@@ -636,8 +637,26 @@ namespace WartungsToolbox.Kern.Regeln
 
         // ================================================================ Systemschutz
 
+        /// <summary>
+        /// Rettungsumgebung (WinRE, seit 8.5): nur der Problemfall wird ein Befund. Ohne sie gibt es nach
+        /// einem Startfehler weder Startreparatur noch "PC zuruecksetzen", und die Zeitpunktwiederherstellung
+        /// startet daraus. null (nicht gelesen, aeltere Aufzeichnung) ist kein Befund.
+        /// </summary>
+        static void PruefeRettung(Kontext ctx, BereichErgebnis e)
+        {
+            if (ctx.S.FehlerVon("datei.reagent").Any()) { e.Fehlend.Add("Rettungsumgebung (" + Grund(ctx.S, "datei.reagent") + ")"); return; }
+            if (ctx.S.Systemschutz.RettungAn != false) return;
+            var b = Neu("systemschutz.rettung", Zustand.Warn, "Die Rettungsumgebung ist abgeschaltet",
+                "Startet Windows einmal nicht mehr, fehlt die Startreparatur, und auch „PC zurücksetzen“ geht dann nicht; das liegt an der abgeschalteten Rettungsumgebung (WinRE).",
+                "Schalten Sie sie wieder ein, solange der PC noch läuft; das dauert unter einer Minute und ändert nichts an Ihren Dateien.",
+                "System32\\Recovery\\ReAgent.xml, InstallState", Messwert.Von(0, "InstallState", "1"));
+            b.Massnahmen.Add(MRettung);
+            e.Befunde.Add(b);
+        }
+
         static void PruefeSystemschutz(Kontext ctx, BereichErgebnis e)
         {
+            PruefeRettung(ctx, e);
             var s = ctx.S;
             var z = s.Systemschutz;
 

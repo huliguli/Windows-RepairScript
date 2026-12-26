@@ -54,6 +54,10 @@ const S = {
   result: null,
   herkunft: 'tools',    // wohin „Zurück“ nach einem Werkzeug-Lauf führt (Werkzeugkasten oder die Ansicht, aus der der Host den Lauf gestartet hat)
   erhoeht: false,       // die letzte Messung lief mit Rechten (Helfer oder erhöhter Host)
+  rueckkehr: null,      // 'hilfe' | 'schutz': die Ansicht, aus der die laufende Maßnahme kam; sie endet dort statt auf dem Ergebnis
+  hilfeThemen: [],      // Themen von „Etwas geht nicht“ (vom Host)
+  hilfe: null,          // die offene Leiter: { thema, schritte, nr, stand[], ende }
+  schutzMeldung: [],    // Nachweiskarten für den Kopf der Ansicht „Schutz verstärken“
   updateVersion: '',    // Fassung aus der letzten update-Nachricht (für die Leiste nach einem abgelehnten Dialog)
   queue: [],            // vorgemerkte Aktionen (Werkzeugkasten)
   queueLaeuft: false,   // die Liste ist gesendet, aber vom Host noch nicht angenommen
@@ -138,6 +142,7 @@ $$('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
 function go(where){
   if(where === 'start'){ show('start'); renderStart(); return; }
   if(where === 'tools'){ show('tools'); renderTools(); return; }
+  if(where === 'hilfe-weiter'){ hilfeZeigen(); return; }
   openSub(where);
 }
 
@@ -343,6 +348,12 @@ const FLOW_TEXT = {
     title:'Wird rückgängig gemacht',
     lead:'Die gemerkten Werte aus der Sicherung werden zurückgeschrieben, danach misst das Programm nach. ' + UAC_SATZ,
     foot:'Sie können abbrechen. Die Sicherungsdatei bleibt in jedem Fall liegen.' },
+  // v8.5: mehrere Maßnahmen nacheinander, auch sie startet erst der Host mit flowStart.
+  buendel: {
+    icon:'wrench', befehl:null,
+    title:'Die Maßnahmen werden ausgeführt',
+    lead:'Eine nach der anderen, danach misst das Programm nach. Scheitert eine, laufen die übrigen trotzdem. ' + UAC_SATZ,
+    foot:'Sie können abbrechen. Was bis dahin geändert wurde, bleibt so; angelegte Sicherungen bleiben liegen.' },
 };
 
 /* Ablauf-Bildschirm für einen Lauf herrichten, ohne ihn zu starten. Getrennt von
@@ -373,6 +384,7 @@ function startFlow(mode){
   // Maßnahme und Rückweg haben keinen Startbefehl hier (siehe FLOW_TEXT): ein Aufruf wäre ein
   // Programmfehler, und ein Wartebildschirm ohne Befehl dahinter wäre die Sackgasse aus B29.
   if(!(FLOW_TEXT[mode] || FLOW_TEXT.check).befehl) return;
+  S.rueckkehr = null;
   zeigeAblauf(mode);
   send({ type: (FLOW_TEXT[mode] || FLOW_TEXT.check).befehl });
   // Der Hauptweg schickt seine Wahl getrennt: startCheck/startFix tragen sie nicht mit,
@@ -419,7 +431,7 @@ function cancelClick(){
   confirmModal('Vorgang abbrechen?',
     S.mode === 'fix'
       ? 'Was bereits repariert wurde, bleibt erhalten. Den Rest können Sie später erneut starten.'
-      : (S.mode === 'massnahme' || S.mode === 'rueckweg')
+      : (S.mode === 'massnahme' || S.mode === 'rueckweg' || S.mode === 'buendel')
       ? 'Der Helfer hält an der nächsten sicheren Stelle an. Was bis dahin geändert wurde, bleibt so; ' +
         'eine angelegte Sicherung bleibt liegen.'
       : 'Die Prüfung wird beendet. Ihrem PC passiert dabei nichts.',
@@ -445,7 +457,18 @@ function renderResult(r){
   // Gesamturteil; das steht darunter in den Karten wie nach jeder Prüfung (Vertrag M3 §9.4).
   const nachweis = (r.mode === 'massnahme' || r.mode === 'rueckweg') && r.nachweis ? r.nachweis : null;
   const fixedNow = r.mode === 'fix';
-  if(nachweis){
+  const buendel = r.mode === 'buendel' && r.buendel ? r.buendel.posten || [] : null;
+  if(buendel){
+    const gut = buendel.filter(p => p.bestanden).length;
+    ico.className = 'vico ' + (gut === buendel.length ? 'ok' : 'warn');
+    ico.innerHTML = svg(gut === buendel.length ? 'checkCircle' : 'alert');
+    $('#res-title').textContent = gut === buendel.length
+      ? (gut === 1 ? 'Erledigt und nachgemessen' : 'Alle ' + gut + ' Maßnahmen sind erledigt')
+      : gut + ' von ' + buendel.length + ' Maßnahmen sind belegt';
+    $('#res-lead').textContent = (gut === buendel.length
+      ? 'Die Nachmessung bestätigt jede Änderung. ' : 'Bei den übrigen steht der Grund auf der Karte. ') +
+      'Darunter steht das Ergebnis der Prüfung, wie es jetzt aussieht.';
+  } else if(nachweis){
     ico.className = 'vico ' + nachweisStufe(nachweis);
     ico.innerHTML = svg(nachweis.bestanden ? 'checkCircle' : (nachweis.unbestimmt ? 'info' : 'alert'));
     $('#res-title').textContent = nachweisTitel(nachweis, r.mode);
@@ -488,6 +511,7 @@ function renderResult(r){
   // Die Nachweiskarte steht über allem: sie ist die Antwort auf den Klick, und die
   // Befundkarte, an der die Maßnahme hing, ist nach einem Erfolg verschwunden.
   if(nachweis) box.appendChild(nachweisCard(nachweis, r.mode));
+  if(buendel) buendelKarten(r.buendel).forEach(k => box.appendChild(k));
   // Ganz oben, wenn Messwerte fehlen, weil eine Quelle erst mit Administratorrechten
   // lesbar ist. Das ist der einzige Ort, an dem der UAC-Dialog angeboten wird, bevor
   // etwas verändert wird: einmal klicken, einmal bestätigen, etwa 10 Sekunden.
@@ -498,6 +522,10 @@ function renderResult(r){
   // nichts als dieselbe Karte erneut (B20); der Host zählt dann ohnehin 0.
   if(fehlend > 0 && rechteHinweisNoetig(r.erhoeht)) box.appendChild(rechteCard(fehlend, r.checks || []));
   fragen.forEach(b => box.appendChild(frageCard(b)));
+  // Ab zwei Punkten mit eigener, umkehrbarer Maßnahme lohnt der gemeinsame Weg; welche es
+  // genau sind, sucht der Host erst auf den Klick heraus.
+  const buendelbar = issues.filter(b => massnahmenKnoepfe(b).some(k => k.art === 'ausfuehren' && k.stufe < STUFE_UNUMKEHRBAR)).length;
+  if(buendelbar >= 2) box.appendChild(buendelCard(buendelbar));
   if(fileIssue) box.appendChild(resultCard(fileIssue));
   issues.forEach(b => box.appendChild(resultCard(b)));
   absicht.forEach(b => box.appendChild(resultCard(b)));
@@ -540,7 +568,7 @@ function renderResult(r){
     b.onclick = () => startFlow('fix');
     next.appendChild(b);
   } else if(!r.filesGeprueft && !(nachweis && nachweis.neustart === true) &&
-            (r.mode === 'check' || r.mode === 'answer' || r.mode === 'ergaenzt' || r.mode === 'massnahme' || r.mode === 'rueckweg')){
+            (r.mode === 'check' || r.mode === 'answer' || r.mode === 'ergaenzt' || r.mode === 'massnahme' || r.mode === 'rueckweg' || (r.mode === 'buendel' && !r.restart))){
     // Die Tiefenprüfung ist ein eigener, bewusster Schritt: sie dauert Minuten. Sie hängt
     // seit 8.1 nicht mehr an den Rechten des Hosts: der Helfer holt sie sich beim Start.
     // Auch nach einer Maßnahme oder ihrem Rückweg (v8.2): das Ergebnis darunter ist dasselbe
@@ -740,23 +768,38 @@ function massnahmeVorschauAnfragen(btn, kennung, schluessel){
    vor dem Aufruf); bei Stufe 1 und 2 bleibt das Feld weg (Vertrag M4 §7). */
 function massnahmeStarten(kennung, schluessel, bestaetigt){
   S.busy = true;
+  S.rueckkehr = rueckkehrZu(schluessel);
   knopfWartet(massnahmeKnopf(kennung, schluessel), 'Wird gestartet …');
   massnahmeKnoepfeSperren();
   if(bestaetigt === true) send({type:'massnahmeAusfuehren', kennung:kennung, schluessel:schluessel, bestaetigt: true});
   else send({type:'massnahmeAusfuehren', kennung:kennung, schluessel:schluessel});
 }
 
+/* Eine Maßnahme aus der Hilfe oder aus „Schutz verstärken“ endet dort, wo sie begann; der
+   Schlüssel verrät es („hilfe:3“, „schutz:pua“, siehe host/HilfeFlow.cs). */
+function rueckkehrZu(schluessel){
+  const s = String(schluessel || '');
+  return s.indexOf('hilfe:') === 0 ? 'hilfe' : s.indexOf('schutz:') === 0 ? 'schutz' : null;
+}
+/* Bringt dorthin zurück; false, wenn der Lauf nicht aus einer dieser Ansichten kam. */
+function rueckkehren(){
+  if(S.rueckkehr === 'hilfe' && S.hilfe){ hilfeZeigen(); return true; }
+  if(S.rueckkehr === 'schutz'){ openSub('schutz'); return true; }
+  return false;
+}
+
 /* Der Knopf einer Kennung an einer Karte. Über die Datenfelder verglichen statt über einen
    Selektor: ein Befundschlüssel darf Backslash und Kaufmanns-Und tragen (Geräte-Instanz). */
+const MASSNAHME_KNOEPFE = '#res-list button[data-massnahme], #sub-body button[data-massnahme]';
 function massnahmeKnopf(kennung, schluessel){
-  return $$('#res-list button[data-massnahme]').find(b =>
+  return $$(MASSNAHME_KNOEPFE).find(b =>
     b.dataset.massnahme === kennung && (schluessel == null || b.dataset.schluessel === schluessel)) || null;
 }
 
 /* Alle Maßnahmen- und Rückgängig-Knöpfe des Ergebnisses sperren (ohne Zwischentext); frei
    werden sie mit der Antwort des Hosts (resKnoepfeFrei) oder mit dem nächsten Ergebnis. */
 function massnahmeKnoepfeSperren(){
-  $$('#res-list button[data-massnahme], #res-list button[data-rueckweg], #res-list .abhaken-btn').forEach(b => { b.disabled = true; });
+  $$(MASSNAHME_KNOEPFE + ', #res-list button[data-rueckweg], #res-list .abhaken-btn').forEach(b => { b.disabled = true; });
 }
 
 /* Gegenstück zu subKnoepfeFrei für den Ergebnis-Bildschirm: wartende Knöpfe bekommen ihren
@@ -764,7 +807,8 @@ function massnahmeKnoepfeSperren(){
 function resKnoepfeFrei(){
   S.busy = false;
   $$('#res-list [data-wartet-inhalt]').forEach(knopfFrei);
-  $$('#res-list button[data-massnahme], #res-list button[data-rueckweg], #res-list .abhaken-btn').forEach(b => { b.disabled = false; });
+  $$('#sub-body button[data-massnahme][data-wartet-inhalt]').forEach(knopfFrei);
+  $$(MASSNAHME_KNOEPFE + ', #res-list button[data-rueckweg], #res-list .abhaken-btn').forEach(b => { b.disabled = false; });
 }
 
 /* „Rückgängig“ von der Nachweiskarte oder aus dem Verlauf: eine Nachfrage, dann der Plan
@@ -777,6 +821,7 @@ function rueckwegFragen(btn, sicherung, titel){
     'selbst geändert haben, geht dabei verloren.\n\n' + UAC_SATZ,
     'Rückgängig machen', () => {
       S.busy = true;
+      S.rueckkehr = S.screen === 'sub' && (S.sub === 'hilfe' || S.sub === 'schutz') ? S.sub : null;
       knopfWartet(btn, 'Wird zurückgenommen …');
       massnahmeKnoepfeSperren();
       send({type:'massnahmeRueckweg', sicherung:sicherung});
@@ -945,6 +990,15 @@ function resultCard(c){
     wo.onclick = () => go('storage');
     card.querySelector('.rbody').appendChild(wo);
   }
+  // v8.5: die ausgereizte Reparatur der Windows-Dateien führt zur Wiederherstellungsseite.
+  if(c.ansicht){
+    const row = el('div','rbtns');
+    const w = el('button','btn btn-ghost','Wiederherstellung öffnen');
+    w.type = 'button';
+    w.onclick = () => send({type:'ansichtOeffnen', ziel:c.ansicht});
+    row.appendChild(w);
+    card.querySelector('.rbody').appendChild(row);
+  }
   // Der Haken steht hinter den Maßnahmen: erst beheben, dann wegklicken.
   const haken = abhakenKnopf(c);
   if(haken){
@@ -1019,8 +1073,9 @@ function frageKnoepfeFrei(){
    stehen die Schaltflächen für den nächsten Versuch, und „erneut versuchen“ heißt dann ein
    Klick statt einer ganzen neuen Prüfung (B24). Ohne solches Ergebnis geht es zum Anfang. */
 function zumErgebnisOderStart(){
+  if((S.mode === 'massnahme' || S.mode === 'rueckweg' || S.mode === 'buendel') && rueckkehren()) return;
   if(S.result && (S.mode === 'ergaenzen' || S.mode === 'deep' || S.mode === 'fix' ||
-                  S.mode === 'massnahme' || S.mode === 'rueckweg')) show('result');
+                  S.mode === 'massnahme' || S.mode === 'rueckweg' || S.mode === 'buendel')) show('result');
   else go('start');
 }
 
@@ -1291,7 +1346,7 @@ function startQueue(){
    für jedes Werkzeug den erhöhten Helfer und meldet vorher als Protokollzeile, dass Windows
    gleich fragt. Lehnt der Nutzer den Dialog ab, kommt 'done' mit kind 'bad' und dem Satz
    „Ohne Administratorrechte kann dieser Schritt nicht laufen …“; die Liste bleibt liegen. */
-function runAction(a){
+function runAction(a, herkunft){
   // Sonderaktionen: erst die Eingabe, dann ein eigener Befehl.
   if(a.special === 'netdiag'){
     promptModal(a.title,
@@ -1303,7 +1358,7 @@ function runAction(a){
           toast('Das geht so nicht', 'Bitte nur Buchstaben, Zahlen, Punkt und Bindestrich eingeben.', 'warn');
           return;
         }
-        prepareSingleRun(a);
+        prepareSingleRun(a, herkunft);
         send({ type:'netDiag', target:ziel });
       });
     return;
@@ -1312,12 +1367,12 @@ function runAction(a){
     confirmModal(a.title,
       a.info + '\n\nIm nächsten Schritt öffnet sich ein Fenster, in dem Sie den Zielordner aussuchen. ' +
       'Danach fragt Windows nach Administratorrechten, falls sie in dieser Sitzung noch nicht erteilt wurden.',
-      'Ordner aussuchen', () => { prepareSingleRun(a); send({ type:'driverBackup' }); });
+      'Ordner aussuchen', () => { prepareSingleRun(a, herkunft); send({ type:'driverBackup' }); });
     return;
   }
 
   const start = () => {
-    prepareSingleRun(a);
+    prepareSingleRun(a, herkunft);
     send({ type:'run', id:a.id, restore:true, post:S.post, delay:S.delay });
   };
 
@@ -1333,8 +1388,8 @@ function runAction(a){
 }
 
 /* Bereitet den Ablauf-Bildschirm für eine einzelne Aktion vor. */
-function prepareSingleRun(a){
-  S.herkunft = 'tools';
+function prepareSingleRun(a, herkunft){
+  S.herkunft = herkunft || 'tools';
   zeigeAktion(a.title, a.desc, a.icon || 'wrench', 1);
 }
 
@@ -1405,6 +1460,8 @@ function promptModal(title, body, vorgabe, onOk){
    Nebenansichten
    ===================================================================== */
 const SUBS = {
+  hilfe:     { title:'Etwas geht nicht?',    zurueck:'start', lead:'Wählen Sie, was klemmt. Sie bekommen die Schritte, die dabei am ehesten helfen, einen nach dem anderen.' },
+  schutz:    { title:'Schutz verstärken',    zurueck:'start', lead:'Windows bringt Schutzfunktionen mit, die ab Werk aus sind. Hier sehen Sie, welche auf diesem PC noch fehlen und was sie im Alltag kosten. Es wird nichts installiert.' },
   storage:   { title:'Wo steckt der Platz?', lead:'Wir sehen nach, was Ihren Speicher belegt: was sich gefahrlos wegräumen lässt und was Ihnen selbst gehört. Zuerst wird nur geschaut. Gelöscht wird nichts, was Sie nicht ausdrücklich auswählen.' },
   registry:  { title:'Einträge, die ins Leere zeigen', lead:'Windows führt eine Liste, in der Programme hinterlegen, wo ihre Dateien liegen. Wird ein Programm entfernt, bleibt der Eintrag manchmal stehen und zeigt auf nichts mehr. Hier sehen Sie diese Einträge.' },
   history:   { title:'Verlauf',              lead:'Was in der Vergangenheit ausgeführt wurde.' },
@@ -1421,6 +1478,7 @@ function openSub(key){
   const s = SUBS[key];
   if(!s) return;
   S.sub = key;
+  $('#sub-zurueck').dataset.go = s.zurueck || 'tools';
   $('#sub-title').textContent = s.title;
   $('#sub-lead').textContent = s.lead;
   $('#sub-body').innerHTML = '<div class="empty">Wird geladen …</div>';
@@ -1436,7 +1494,325 @@ function openSub(key){
   if(key === 'schedule') send({type:'scheduleStatus'});
   if(key === 'autostart'){ send({type:'autostartList'}); send({type:'selfStartGet'}); }
   if(key === 'settings') renderSettings();
+  if(key === 'hilfe'){ S.hilfe = null; renderHilfeThemen(); }
+  if(key === 'schutz') send({type:'schutzZeigen'});
   if(key === 'techniker') send({type:'technikerAnsicht'});
+}
+
+/* =====================================================================
+   Etwas geht nicht (v8.5)
+
+   Der Nutzer kommt mit einer Beschwerde, nicht mit einem Befund. Der Host liefert zu jedem
+   Thema eine Leiter aus dem Kern (kern/Hilfe.cs), geordnet nach Aufwand; was der PC schon
+   verraten hat, steht vorn oder fällt weg. Hier wird immer genau ein Schritt gezeigt, danach
+   die Frage „Geht es wieder?“. Eine Maßnahme der Leiter läuft über dieselbe Vorschau und
+   denselben Lauf wie jede andere; die Oberfläche nennt nur den Schlüssel „hilfe:<Nr>“.
+   S.hilfe = { thema, schritte, nr, stand[] }, stand je Schritt: null oder { getan, nachweis }.
+   ===================================================================== */
+function renderHilfeThemen(){
+  const b = $('#sub-body');
+  b.innerHTML = '';
+  if(!S.hilfeThemen.length){ b.innerHTML = '<div class="empty">Wird geladen …</div>'; return; }
+  const box = el('div','cards');
+  S.hilfeThemen.forEach(t => {
+    const k = el('button','card','<span class="card-ico">' + svg(t.symbol) + '</span>' +
+      '<span class="card-b"><span class="card-t">' + esc(t.titel) + '</span>' +
+      '<span class="card-d">' + esc(t.satz) + '</span></span>');
+    k.type = 'button';
+    k.dataset.thema = t.schluessel;
+    k.onclick = () => hilfeThemaOeffnen(t.schluessel);
+    box.appendChild(k);
+  });
+  b.appendChild(box);
+  $('#sub-foot').innerHTML = svg('info') + '<span>Ist nichts Passendes dabei, prüfen Sie zuerst den ganzen PC: das dauert wenige Sekunden.</span>';
+}
+
+function hilfeThemaOeffnen(thema){
+  $('#sub-body').innerHTML = '<div class="empty">Der PC wird dafür kurz gelesen …</div>';
+  $('#sub-foot').innerHTML = '';
+  send({type:'hilfeThema', thema:thema});
+}
+
+/* Zurück in die laufende Leiter, ohne sie neu zu holen: nach einer Maßnahme, einem Werkzeug
+   oder einer Ansicht dieses Programms. */
+function hilfeZeigen(){
+  const h = S.hilfe;
+  if(!h){ openSub('hilfe'); return; }
+  S.sub = 'hilfe';
+  $('#sub-zurueck').dataset.go = 'hilfe';
+  $('#sub-title').textContent = h.thema.titel;
+  $('#sub-lead').textContent = 'Probieren Sie nach jedem Schritt, ob es wieder geht, und hören Sie dann auf. ' +
+    'Das Einfache und Harmlose kommt zuerst.';
+  renderHilfe();
+  show('sub');
+}
+
+function renderHilfe(){
+  const h = S.hilfe, b = $('#sub-body');
+  b.innerHTML = '';
+  $('#sub-foot').innerHTML = '';
+  if(h.ende){ b.appendChild(hilfeEndeCard()); return; }
+
+  const liste = el('div','steps');
+  h.schritte.forEach((s, i) => {
+    if(i === h.nr){ liste.appendChild(hilfeSchrittCard(s, i)); return; }
+    const fertig = i < h.nr;
+    const stand = h.stand[i];
+    const row = el('div','step ' + (fertig ? 'done' : 'todo'));
+    row.innerHTML = '<span class="snum">' + (fertig && stand ? svg('check') : (i + 1)) + '</span>' +
+      '<span class="step-t">' + esc(s.titel) + '</span>' +
+      (fertig ? '<span class="step-m">' + (stand ? 'hat nicht geholfen' : 'übersprungen') + '</span>' : '');
+    liste.appendChild(row);
+  });
+  b.appendChild(liste);
+  $('#sub-foot').innerHTML = svg('info') + '<span>Schritt ' + (h.nr + 1) + ' von ' + h.schritte.length + '</span>';
+}
+
+function hilfeSchrittCard(s, i){
+  const h = S.hilfe, stand = h.stand[i];
+  const card = el('div','rcard hilfe-jetzt');
+  card.innerHTML = '<span class="snum">' + (i + 1) + '</span><span class="rbody">' +
+    '<span class="rt">' + esc(s.titel) + '</span><div class="rs">' + esc(s.warum) + '</div></span>';
+  const body = card.querySelector('.rbody');
+
+  const tat = el('div','rbtns');
+  const a = s.art === 'werkzeug' && S.catalog ? (S.catalog.actions || []).find(x => x.id === s.werkzeug) : null;
+  let label = null, tun = null;
+  if(s.art === 'massnahme'){
+    label = stand ? 'Noch einmal ausführen' : 'Jetzt ausführen';
+    tun = btn => massnahmeVorschauAnfragen(btn, s.kennung, s.schluessel);
+  } else if(a){
+    label = stand ? 'Noch einmal ausführen' : 'Jetzt ausführen';
+    tun = () => runAction(a, 'hilfe-weiter');
+  } else if(s.art === 'ansicht'){
+    label = s.knopf || 'Öffnen';
+    tun = () => { send({type:'ansichtOeffnen', ziel:s.ziel}); hilfeGetan(i, null); renderHilfe(); };
+  } else if(s.art === 'innen'){
+    label = s.knopf || 'Öffnen';
+    tun = () => { hilfeGetan(i, null); go(s.ziel); $('#sub-zurueck').dataset.go = 'hilfe-weiter'; };
+  }
+  if(tun){
+    const k = el('button', stand ? 'btn btn-ghost' : 'btn btn-primary btn-md',
+                 (Number(s.stufe) === STUFE_UNUMKEHRBAR ? svg('alert') : '') + esc(label));
+    k.type = 'button';
+    if(s.art === 'massnahme'){ k.dataset.massnahme = s.kennung; k.dataset.schluessel = s.schluessel; }
+    k.disabled = S.busy;
+    k.onclick = () => tun(k);
+    tat.appendChild(k);
+    if(!stand){
+      const weiter = el('button','btn btn-ghost','Überspringen');
+      weiter.type = 'button';
+      weiter.onclick = () => hilfeWeiter();
+      tat.appendChild(weiter);
+    }
+    body.appendChild(tat);
+  }
+  if(stand && stand.nachweis){
+    const n = nachweisCard(stand.nachweis, 'massnahme');
+    n.style.marginTop = '14px';
+    body.appendChild(n);
+  }
+  // Die Frage erst, wenn es etwas zu beurteilen gibt: ein Rat gilt mit dem Lesen als Schritt.
+  if(stand || !tun){
+    const frage = el('div','hilfe-frage','<span class="hilfe-frage-t">Geht es jetzt wieder?</span>');
+    const ja = el('button','btn btn-primary btn-md','Ja, es geht wieder');
+    ja.type = 'button';
+    ja.onclick = () => { send({type:'hilfeErgebnis', schritt:i, geholfen:true}); h.ende = 'gut'; renderHilfe(); };
+    const nein = el('button','btn btn-ghost', i + 1 < h.schritte.length ? 'Nein, nächster Schritt' : 'Nein, immer noch nicht');
+    nein.type = 'button';
+    nein.onclick = () => { if(!stand) hilfeGetan(i, null); hilfeWeiter(); };
+    frage.appendChild(ja);
+    frage.appendChild(nein);
+    body.appendChild(frage);
+  }
+  return card;
+}
+
+function hilfeGetan(i, nachweis){ if(S.hilfe) S.hilfe.stand[i] = { nachweis: nachweis }; }
+
+function hilfeWeiter(){
+  const h = S.hilfe;
+  h.nr++;
+  if(h.nr >= h.schritte.length){
+    h.ende = 'offen';
+    send({type:'hilfeErgebnis', schritt:h.schritte.length - 1, geholfen:false});
+  }
+  renderHilfe();
+  $('#s-sub').scrollTop = 0;
+  // Der neue Schritt steht an anderer Stelle: ohne Fokus darauf begänne die Tastatur wieder oben.
+  const k = $('#sub-body .hilfe-jetzt button') || $('#sub-title');
+  k.focus({preventScroll:true});
+  const karte = $('#sub-body .hilfe-jetzt');
+  if(karte) karte.scrollIntoView({block:'nearest'});
+}
+
+function hilfeEndeCard(){
+  const gut = S.hilfe.ende === 'gut';
+  const neustart = S.hilfe.stand.some(x => x && x.nachweis && x.nachweis.neustart === true);
+  const card = el('div','next');
+  card.appendChild(el('span','next-b',
+    '<div class="next-t">' + (gut ? 'Schön, dass es wieder geht' : 'Mehr kann dieses Programm hier nicht ausprobieren') + '</div>' +
+    '<div class="next-s">' + (gut
+      ? 'Welcher Schritt geholfen hat, steht jetzt im Verlauf. Kommt der Fehler wieder, fangen Sie dort an.'
+      : 'Prüfen Sie als Nächstes den ganzen PC: dort steht zu jedem Messwert, ob er auffällig ist. ' +
+        'Holen Sie jemanden dazu, nehmen Sie die Tabelle „Für den Techniker“ mit, sie erspart das Rätseln.') +
+      (neustart ? ' Mindestens eine Änderung wirkt erst nach einem Neustart.' : '') + '</div>'));
+  if(!gut){
+    const p = el('button','btn btn-primary btn-md','PC jetzt prüfen');
+    p.onclick = () => startFlow('check');
+    card.appendChild(p);
+  }
+  const zurueck = el('button','btn btn-ghost', gut ? 'Zum Anfang' : 'Anderes Problem wählen');
+  zurueck.onclick = () => go(gut ? 'start' : 'hilfe');
+  card.appendChild(zurueck);
+  return card;
+}
+
+/* =====================================================================
+   Schutz verstärken (v8.5)
+
+   Schalter, die Windows mitbringt, aber nicht einschaltet. Jeder Punkt nennt Nutzen UND
+   Nachteil; gesperrt heißt, dass Einschalten hier nichts bewirken würde, und der Satz des
+   Kerns sagt warum. Ausschalten kann das Programm nur über „Rückgängig“ (eigene Sicherung).
+   ===================================================================== */
+const SCHUTZ_WORT = { an:'an', aus:'aus', gesperrt:'hier nicht möglich', unlesbar:'nicht lesbar' };
+const SCHUTZ_PILLE = { an:'ok', aus:'warn', gesperrt:'unknown', unlesbar:'unknown' };
+function renderSchutz(m){
+  const b = $('#sub-body');
+  b.innerHTML = '';
+  // Die Antwort auf den letzten Klick steht über der Liste, einmal.
+  if(S.schutzMeldung.length){
+    const box = el('div','res');
+    S.schutzMeldung.forEach(k => box.appendChild(k));
+    S.schutzMeldung = [];
+    b.appendChild(box);
+  }
+  const punkte = m.punkte || [];
+  const offen = punkte.filter(p => p.empfohlen && p.schaltbar);
+  const kopf = el('div','next schutz-kopf');
+  kopf.appendChild(el('span','next-b', offen.length
+    ? '<div class="next-t">' + (offen.length === 1 ? 'Ein empfohlener Punkt ist noch offen' : offen.length + ' empfohlene Punkte sind noch offen') + '</div>' +
+      '<div class="next-s">Sie stören im Alltag kaum und halten die häufigsten Wege auf, über die Schadprogramme auf einen PC kommen. ' +
+      'Jeder Punkt merkt sich seinen alten Wert und lässt sich über „Rückgängig“ zurücknehmen.</div>'
+    : '<div class="next-t">Alle empfohlenen Punkte, die hier möglich sind, sind an</div>' +
+      '<div class="next-s">Die übrigen haben einen spürbaren Nachteil. Schalten Sie sie nur ein, wenn er Sie nicht stört.</div>'));
+  if(offen.length){
+    const k = el('button','btn btn-primary btn-md','Empfohlene einschalten');
+    k.type = 'button';
+    k.onclick = () => buendelModal('Empfohlenen Schutz einschalten', offen.map(p => ({
+      kennung:m.kennung, schluessel:p.schluessel, titel:p.titel, risiko:p.nachteil, stufe:2, dauer:15, vorgewaehlt:true })), 'schutz');
+    kopf.appendChild(k);
+  }
+  b.appendChild(kopf);
+
+  const box = el('div','res');
+  punkte.forEach(p => {
+    const card = el('div','rcard schutz');
+    card.innerHTML = '<span class="rico">' + svg(p.zustand === 'an' ? 'shieldCheck' : 'shield') + '</span>' +
+      '<span class="rbody"><span class="rt">' + esc(p.titel) +
+      ' <span class="pill ' + (SCHUTZ_PILLE[p.zustand] || 'unknown') + '">' + esc(SCHUTZ_WORT[p.zustand] || p.zustand) + '</span></span>' +
+      '<div class="rs">' + esc(p.nutzen) + '</div>' +
+      '<div class="radv"><b>Der Haken daran:</b> ' + esc(p.nachteil) + '</div>' +
+      '<div class="rs schutz-stand">' + esc(p.satz) + '</div></span>';
+    if(p.schaltbar){
+      const row = el('div','rbtns');
+      const k = el('button','btn btn-ghost','Einschalten');
+      k.type = 'button';
+      k.setAttribute('aria-label','Einschalten: ' + p.titel);
+      k.dataset.massnahme = m.kennung;
+      k.dataset.schluessel = p.schluessel;
+      k.disabled = S.busy;
+      k.onclick = () => massnahmeVorschauAnfragen(k, m.kennung, p.schluessel);
+      row.appendChild(k);
+      card.querySelector('.rbody').appendChild(row);
+    }
+    box.appendChild(card);
+  });
+  b.appendChild(box);
+  $('#sub-foot').innerHTML = svg('info') + '<span>Rückgängig machen geht jederzeit im Verlauf.</span>';
+}
+
+/* =====================================================================
+   Mehreres auf einmal beheben (v8.5)
+
+   Der Host sucht je Problem die mildeste Maßnahme heraus; hier wählt der Nutzer aus. Vorgewählt
+   ist nur, was gefahrlos ist. Was sich nicht umkehren lässt, kommt gar nicht in die Liste.
+   ===================================================================== */
+function buendelCard(anzahl){
+  const card = el('div','rcard rechte');
+  card.innerHTML = '<span class="rico">' + svg('wrench') + '</span><span class="rbody">' +
+    '<span class="rt">' + anzahl + ' Punkte lassen sich auf einmal beheben</span>' +
+    '<div class="rs">Sie wählen aus, was laufen soll; Windows fragt dafür nur einmal nach Administratorrechten. ' +
+    'Was sich nicht rückgängig machen lässt, ist nicht dabei.</div></span>';
+  const row = el('div','rbtns');
+  const k = el('button','btn btn-primary btn-md','Auswählen und beheben');
+  k.type = 'button';
+  k.id = 'btn-buendel';
+  k.onclick = () => send({type:'buendelVorschau'});
+  row.appendChild(k);
+  card.querySelector('.rbody').appendChild(row);
+  return card;
+}
+
+function buendelModal(titel, posten, rueckkehr){
+  const m = buildModal({ title:titel, body:'Entfernen Sie den Haken bei allem, was so bleiben soll, wie es ist.', icon:'wrench' });
+  const boxen = [];
+  const gruppe = (ueberschrift, liste) => {
+    if(!liste.length) return;
+    if(ueberschrift) m.box.insertBefore(el('div','lead modal-abs', esc(ueberschrift)), m.btns);
+    liste.forEach(p => {
+      const zeile = el('label','wahl');
+      zeile.innerHTML = '<input type="checkbox"' + (p.vorgewaehlt ? ' checked' : '') + ' /><span>' +
+        '<span class="wahl-t">' + esc(p.titel) + '</span>' +
+        (p.befund ? '<span class="wahl-s">Wegen: ' + esc(p.befund) + '</span>' : '') +
+        '<span class="wahl-s">' + esc(p.risiko) + '</span></span>';
+      const box = zeile.querySelector('input');
+      box.onchange = stand;
+      boxen.push({ box:box, p:p });
+      m.box.insertBefore(zeile, m.btns);
+    });
+  };
+  const mild = posten.filter(p => Number(p.stufe) <= 1);
+  gruppe(mild.length && mild.length < posten.length ? 'Gefahrlos' : '', mild);
+  gruppe(mild.length ? 'Ändert eine Einstellung, der alte Wert wird gemerkt' : '', posten.filter(p => Number(p.stufe) > 1));
+  const meta = el('p','modal-meta');
+  meta.setAttribute('aria-live','polite');
+  m.box.insertBefore(meta, m.btns);
+  const cancel = el('button','btn btn-ghost','Abbrechen');
+  cancel.onclick = m.close;
+  const ok = el('button','btn btn-primary btn-md','');
+  function stand(){
+    const an = boxen.filter(x => x.box.checked).map(x => x.p);
+    ok.disabled = an.length === 0;
+    ok.textContent = an.length === 1 ? 'Eine Maßnahme ausführen' : an.length + ' Maßnahmen ausführen';
+    meta.textContent = (an.length ? 'Dauer: höchstens etwa ' + dauerText(an.reduce((s, p) => s + (Number(p.dauer) || 0), 0)) + '. ' : '') +
+      (an.some(p => p.neustart) ? 'Danach ist ein Neustart nötig; das Programm startet ihn nicht selbst. ' : '') + UAC_SATZ;
+  }
+  ok.onclick = () => {
+    const an = boxen.filter(x => x.box.checked).map(x => ({ kennung:x.p.kennung, schluessel:x.p.schluessel }));
+    if(!an.length) return;
+    m.close();
+    S.busy = true;
+    S.rueckkehr = rueckkehr || null;
+    massnahmeKnoepfeSperren();
+    send({type:'buendelAusfuehren', posten:an});
+  };
+  m.btns.appendChild(cancel);
+  m.btns.appendChild(ok);
+  stand();
+  ok.focus({preventScroll:true});
+  m.box.scrollTop = 0;
+}
+
+/* Die Karten nach einem Bündel: je Posten der Nachweis wie nach einer einzelnen Maßnahme. */
+function buendelKarten(bu){
+  return (bu.posten || []).map(p => {
+    if(!p.ausgelassen) return nachweisCard(p, 'massnahme');
+    const card = el('div','rcard unknown');
+    card.innerHTML = '<span class="rico">' + svg('info') + '</span><span class="rbody"><span class="rt">' + esc(p.titel) +
+      '</span><div class="rs">' + esc(p.satz) + '</div></span>';
+    return card;
+  });
 }
 
 function renderSettings(){
@@ -1818,6 +2194,10 @@ function onHost(m){
       // „techniker“ allein zeigt den leeren Stand („Erst prüfen …“); mit „check“ öffnet der
       // flowResult-Zweig die Ansicht erst nach der Prüfung (--view check,techniker).
       if(HASH.indexOf('techniker') >= 0 && HASH.indexOf('check') < 0) go('techniker');
+      // Belegaufnahmen von 8.5: hilfe, hilfe:<thema>, schutz.
+      if(HASH.indexOf('schutz') >= 0) go('schutz');
+      if(HASH.some(h => h.indexOf('hilfe') === 0)) go('hilfe');
+      HASH.filter(h => h.indexOf('hilfe:') === 0).slice(0, 1).forEach(h => hilfeThemaOeffnen(h.slice(6)));
       // Nur fuer Belegaufnahmen (der Host meldet shot = true nur im --shot-Modus): die
       // Pruefung von selbst starten. Der Adresszusatz kommt ausschliesslich ueber --view.
       S.shot = !!m.shot;
@@ -1865,7 +2245,7 @@ function onHost(m){
       // v8.2: Maßnahme oder Rückweg. Kein Klick hier hat den Bildschirm vorbereitet (der
       // Vorschau-Dialog schließt nur und wartet); erst diese Nachricht schaltet um, mit der
       // Überschrift des Hosts („Rückgängig: <Titel>“) und dem Balken von vorn.
-      if(m.mode === 'massnahme' || m.mode === 'rueckweg'){
+      if(m.mode === 'massnahme' || m.mode === 'rueckweg' || m.mode === 'buendel'){
         zeigeAblauf(m.mode);
         if(m.titel) $('#run-title').textContent = m.titel;
         S.stepTotal = m.total || 3;
@@ -1926,6 +2306,17 @@ function onHost(m){
       // nachgeholte erhöhte Messung) sieht aus wie 'check': dieselben Karten, dieselbe
       // Empfehlung, nur ohne die Rechte-Karte, weil adminFehlend dann 0 ist.
       renderResult(m);
+      // v8.5: kam die Maßnahme aus der Hilfe oder aus „Schutz verstärken“, geht es dort weiter;
+      // das frische Ergebnis liegt trotzdem bereit (S.result).
+      if(m.mode === 'massnahme' || m.mode === 'rueckweg' || m.mode === 'buendel'){
+        const n = m.nachweis;
+        if(S.rueckkehr === 'hilfe' && S.hilfe && n){
+          if(m.mode === 'massnahme') hilfeGetan(S.hilfe.nr, n);
+          else { S.hilfe.stand[S.hilfe.nr] = null; toast(nachweisTitel(n, m.mode), n.satz || '', n.bestanden ? 'good' : 'warn'); }
+        }
+        if(S.rueckkehr === 'schutz') S.schutzMeldung = m.buendel ? buendelKarten(m.buendel) : n ? [nachweisCard(n, m.mode)] : [];
+        rueckkehren();
+      }
       // Nur fuer Belegaufnahmen (--view check,antwort-ja): die erste Frage mit „Ja, so
       // lassen“ beantworten, damit der Zustand „so gewollt“ ohne Klick belegt werden kann.
       if(S.shot && m.mode === 'check' && HASH.indexOf('antwort-ja') >= 0){
@@ -1962,6 +2353,8 @@ function onHost(m){
           setTimeout(() => { const ok = $('.modal .modal-btns .btn-primary'); if(ok) ok.click(); }, 800);
         }, 800);
       }
+      // Belegaufnahme der Auswahl „Mehreres auf einmal beheben“ (--view check,buendel).
+      if(S.shot && HASH.indexOf('buendel') >= 0 && $('#btn-buendel')) setTimeout(() => $('#btn-buendel').click(), 800);
       // Belegaufnahme der Techniker-Ansicht (--view check,techniker): nach der Prüfung die
       // Ansicht öffnen; der Host antwortet mit techniker {…} zu genau diesem Ergebnis.
       if(S.shot && m.mode === 'check' && HASH.indexOf('techniker') >= 0){
@@ -1984,7 +2377,7 @@ function onHost(m){
       // Eine Maßnahme oder ein Rückweg kann schon geschrieben haben, bevor der Abbruch
       // ankam (der Helfer bringt den laufenden Schritt zu Ende); „nichts passiert“ wäre
       // dann eine Behauptung ohne Beleg. Der Host sagt in Konsole und Verlauf, was blieb.
-      toast('Abgebrochen', (S.mode === 'massnahme' || S.mode === 'rueckweg')
+      toast('Abgebrochen', (S.mode === 'massnahme' || S.mode === 'rueckweg' || S.mode === 'buendel')
         ? 'Der Vorgang wurde angehalten. Was bis dahin geändert wurde, bleibt so; der Verlauf zeigt, ob eine Sicherung angelegt wurde.'
         : 'Der Vorgang wurde beendet. Ihrem PC ist nichts passiert.', 'warn');
       break;
@@ -2006,7 +2399,7 @@ function onHost(m){
       // abgelehnt ist der Vertrag (Abschnitt 13); der Satzanfang bleibt als Rückfall für
       // einen Host, der das Feld noch nicht schickt.
       if(m.abgelehnt === true || /^Ohne Administratorrechte/.test(m.message || '')){
-        if(S.screen !== 'sub'){ if(S.result) show('result'); else go('start'); }
+        if(S.screen !== 'sub' && !rueckkehren()){ if(S.result) show('result'); else go('start'); }
         toast('Nicht gestartet', m.message, 'warn');
         break;
       }
@@ -2027,7 +2420,7 @@ function onHost(m){
       // Nebenansicht riss den Nutzer aus der Liste, in der er gerade stand.
       S.queueLaeuft = false;   // eine abgelehnte Liste bleibt vorgemerkt
       if(S.screen === 'run'){
-        if(S.mode === 'action') go('tools');
+        if(S.mode === 'action') go(S.herkunft === 'hilfe-weiter' ? S.herkunft : 'tools');
         else if(S.result && S.mode !== 'check') show('result');
         else go('start');
       }
@@ -2069,7 +2462,7 @@ function onHost(m){
       // auf dem Ergebnis-Bildschirm, zu dem der Klick gehört; wer ihn inzwischen verlassen
       // hat, sieht keinen Dialog über einer fremden Ansicht (erst Bildschirm, dann Dialog).
       resKnoepfeFrei();
-      if(S.screen !== 'result') break;
+      if(S.screen !== 'result' && !(S.screen === 'sub' && rueckkehrZu(m.schluessel) === S.sub)) break;
       const ok = vorschauModal(m);
       // Belegaufnahme (--view check,massnahme:<kennung>): „Jetzt ausführen“ drücken. Bei
       // Stufe 3 vorher das Kontrollkästchen setzen (mit change-Ereignis, das den Knopf
@@ -2084,6 +2477,26 @@ function onHost(m){
       }
       break;
     }
+
+    // --- Hilfe, Schutz, Bündel (v8.5, host/HilfeFlow.cs) ---
+    case 'hilfeThemen':
+      S.hilfeThemen = m.themen || [];
+      if(S.sub === 'hilfe' && S.screen === 'sub' && !S.hilfe) renderHilfeThemen();
+      break;
+    case 'hilfe':
+      // Wer die Ansicht inzwischen verlassen hat, wird nicht zurückgeholt.
+      if(S.sub !== 'hilfe' || S.screen !== 'sub') break;
+      S.hilfe = { thema:m.thema, schritte:m.schritte || [], nr:0, stand:(m.schritte || []).map(() => null), ende:null };
+      hilfeZeigen();
+      break;
+    case 'schutz':
+      if(S.sub === 'schutz' && S.screen === 'sub') renderSchutz(m);
+      break;
+    case 'buendelVorschau':
+      if(S.screen !== 'result') break;
+      if(!(m.posten || []).length) infoModal('Hier gibt es nichts gemeinsam zu beheben', 'Die Punkte brauchen jeweils eine eigene Entscheidung; die Knöpfe stehen an den Karten.', '');
+      else buendelModal('Was soll behoben werden?', m.posten, null);
+      break;
 
     // --- Für den Techniker (v8.3, Vertrag M4 §4, §7) ---
     case 'techniker':
@@ -2145,6 +2558,8 @@ function onHost(m){
         // Ein Lauf aus dem Werkzeugkasten führt dorthin zurück; ein Lauf, den der Host
         // gestartet hat, dorthin, wo der Nutzer vorher stand (S.herkunft); alles andere zum Start.
         const ziel = S.mode === 'action' ? (S.herkunft || 'tools') : 'start';
+        // Ein Werkzeug aus der Hilfe zählt als getaner Schritt; „Zurück“ führt zur Frage danach.
+        if(ziel === 'hilfe-weiter' && S.hilfe) hilfeGetan(S.hilfe.nr, null);
         $('#btn-cancel').textContent = 'Zurück';
         $('#btn-cancel').onclick = () => {
           $('#btn-cancel').textContent = 'Abbrechen';

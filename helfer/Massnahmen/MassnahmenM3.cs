@@ -35,6 +35,8 @@ namespace WartungsToolbox.Helfer
             Stabilitaet(l);   // helfer\Massnahmen\Stabilitaet.cs (M4)
             System(l);        // helfer\Massnahmen\System.cs (M4)
             Programm(l);      // helfer\Massnahmen\Programm.cs (M4)
+            Hilfe(l);         // helfer\Massnahmen\Hilfe.cs (8.5: Ton, Anschluss, Taskleiste, Rettungsumgebung)
+            Schutz(l);        // helfer\Massnahmen\Schutz.cs (8.5: Schutz verstaerken)
             Rueckweg(l);      // helfer\Massnahmen\Rueckweg.cs
             Auto(l);          // helfer\Massnahmen\Auto.cs (wartung.auto mit Freigaben)
             return l;
@@ -51,6 +53,8 @@ namespace WartungsToolbox.Helfer
         static partial void Stabilitaet(List<Massnahme> l);
         static partial void System(List<Massnahme> l);
         static partial void Programm(List<Massnahme> l);
+        static partial void Hilfe(List<Massnahme> l);
+        static partial void Schutz(List<Massnahme> l);
         static partial void Rueckweg(List<Massnahme> l);
         static partial void Auto(List<Massnahme> l);
     }

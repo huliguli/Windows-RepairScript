@@ -526,6 +526,26 @@ input:focus-visible,select:focus-visible{border-color:var(--accent)}
 }
 .modal-verlust .mv-check input:disabled{cursor:default;opacity:.5}
 
+/* ---------- Hilfe, Schutz, Bündel (v8.5) ----------
+   Die Leiter zeigt genau einen Schritt groß; Erledigtes und Kommendes bleibt schmal daneben,
+   damit man sieht, wie weit es noch ist, ohne sich darin zu verlieren. */
+.hilfe-jetzt{margin:8px 0;border-color:var(--line-strong)}
+.hilfe-jetzt > .snum{background:var(--accent);color:var(--accent-text);border-color:transparent}
+.hilfe-frage{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;
+  padding-top:14px;border-top:1px solid var(--line)}
+.hilfe-frage-t{font-size:14px;font-weight:600;flex:1;min-width:180px}
+.schutz-kopf{margin-bottom:14px}
+.rcard.schutz .rico{color:var(--text-2)}
+.rcard.schutz .pill{margin-left:8px}
+.schutz-stand{margin-top:8px;font-size:12.5px;color:var(--text-3)}
+/* Auswahlliste im Dialog: die ganze Zeile ist die Klickfläche. */
+.wahl{display:flex;align-items:flex-start;gap:12px;padding:11px 12px;margin-top:8px;cursor:pointer;
+  border:1px solid var(--line);border-radius:var(--r-sm)}
+.wahl:hover{background:var(--surface-2)}
+.wahl input{width:18px;height:18px;margin:1px 0 0;flex:none;cursor:pointer;accent-color:var(--accent)}
+.wahl-t{display:block;font-size:14px;font-weight:600;line-height:1.4}
+.wahl-s{display:block;font-size:12.8px;color:var(--text-2);line-height:1.45;margin-top:2px}
+
 /* ---------- Für den Techniker (v8.3) ----------
    Tabellen je Bereich: Schlüssel, Messwert, Schwelle und Quelle in Schreibmaschinenschrift,
    markierbar (das ist der Text, den ein Techniker abtippt oder vergleicht). Auf schmalen

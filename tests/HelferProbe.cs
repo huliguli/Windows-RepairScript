@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -711,6 +712,23 @@ namespace WartungsToolbox
                 SicherungAus("leistung.aufgabe.deaktivieren", new[] { "pfad", "\\Fremd\\..\\Update" }, new[] { "aktiv", "1" }));
             Abgelehnt("update.verbergen mit updateId=abc",
                 SicherungAus("update.verbergen", new[] { "updateId", "abc" }, new[] { "isHidden", "0" }));
+
+            // Schutzpunkte (8.5): Punkt aus der Liste, jeder Vorwert vorhanden und im erlaubten Bereich;
+            // die Sperre von "Ausfuehren" gehoert einem Benutzerprofil, ohne dessen Kennung kein Rueckweg.
+            Abgelehnt("schutz.punkt.setzen mit punkt=gibtesnicht",
+                SicherungAus("schutz.punkt.setzen", new[] { "punkt", "gibtesnicht" }, new[] { "PUAProtection", "0" }));
+            Angenommen("schutz.punkt.setzen pua mit PUAProtection=0",
+                SicherungAus("schutz.punkt.setzen", new[] { "punkt", "pua" }, new[] { "PUAProtection", "0" }));
+            Abgelehnt("schutz.punkt.setzen pua mit PUAProtection=0;calc",
+                SicherungAus("schutz.punkt.setzen", new[] { "punkt", "pua" }, new[] { "PUAProtection", "0;calc" }));
+            Abgelehnt("schutz.punkt.setzen pua ohne Vorwert",
+                SicherungAus("schutz.punkt.setzen", new[] { "punkt", "pua" }, new[] { "MAPSReporting", "0" }));
+            Angenommen("schutz.punkt.setzen autorun mit NoDriveTypeAutoRun=- (war nicht gesetzt)",
+                SicherungAus("schutz.punkt.setzen", new[] { "punkt", "autorun" }, new[] { "NoDriveTypeAutoRun", "-" }));
+            Abgelehnt("schutz.punkt.setzen skripte mit nur einer von 6 Regeln",
+                SicherungAus("schutz.punkt.setzen", new[] { "punkt", "skripte" }, new[] { "r_" + Kern.Schutz.Regeln("skripte").First().Replace("-", ""), "-" }));
+            Abgelehnt("schutz.punkt.setzen ausfuehren ohne Benutzerprofil",
+                SicherungAus("schutz.punkt.setzen", new[] { "punkt", "ausfuehren" }, new[] { "NoRun", "-" }));
 
             // Form und Fremdes: Schluessel mit Leerzeichen, Steuerzeichen im Wert, unbekannte Kennung, leer.
             Abgelehnt("Schluessel mit Leerzeichen unter vorher",

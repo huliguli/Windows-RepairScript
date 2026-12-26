@@ -83,6 +83,7 @@ namespace WartungsToolbox
         string _filesState = Zustand.Unknown;
         string _filesSummary;
         string _filesAdvice;
+        bool _filesNeuInstallieren;   // die Reparatur ist ausgereizt: Karte bietet „Windows über sich selbst installieren“ an
         bool _filesGeprueft;
         bool _filesNeustart;     // nur der Zweig "gefunden und repariert" setzt das
 
@@ -691,6 +692,7 @@ namespace WartungsToolbox
         const string WertSicherungDatei = "sicherung.datei";
         const string WertNeustart = "neustart";
         const string WertNachweisSatz = "nachweis.satz";
+        const string WertNachweisBestanden = "nachweis.bestanden";
         const string WertRueckwegKennung = "rueckweg.kennung";
         const string WertRueckwegMoeglich = "rueckweg.moeglich";
 
@@ -701,6 +703,8 @@ namespace WartungsToolbox
         const string WertDismRepariert = "dism.repariert";  // "1" nach gelungenem RestoreHealth (nur dateien.reparieren)
         const string WertSfcZustand = "sfc.zustand";        // ohneBefund | repariert | nichtRepariert | fehler
         const string WertSfcExit = "sfc.exit";
+        const string WertSfcDateien = "sfc.dateien";        // Namen, höchstens Reparatur.DateienMax, nur bei nichtRepariert
+        const string WertSfcAnzahl = "sfc.dateienAnzahl";
 
         // Schlüssel unter „parameter“ einer Sicherungsdatei, der das Profil nennt, aus dem ein
         // HKCU-Vorwert stammt (helfer/Massnahmen/Leistung.cs): der Verlauf zeigt „Rückgängig“ nur
@@ -726,6 +730,7 @@ namespace WartungsToolbox
         Befund BefundFinden(string schluessel)
         {
             if (string.IsNullOrEmpty(schluessel)) return null;
+            if (IstHilfe(schluessel) || IstSchutz(schluessel)) return GedachterBefund(schluessel);   // host/HilfeFlow.cs
             var liste = _ergebnisse;
             if (liste == null) return null;
             return Alle.AlleBefunde(liste).FirstOrDefault(b => b != null && b.Schluessel == schluessel);
@@ -763,7 +768,10 @@ namespace WartungsToolbox
                     return "Dem Befund fehlt der Wert „" + name + "“, den „" + m.Titel + "“ braucht; bitte prüfen Sie den PC noch einmal.";
                 parameter[name] = wert;
             }
-            if (m.Kennung == KennungGeraetAktivieren)
+            string absage = SchutzAbsage(schluessel);
+            if (absage != null) return absage;
+            // In der Hilfe ist der Klick selbst die Antwort: der Nutzer kommt, weil genau dieses Gerät fehlt.
+            if (m.Kennung == KennungGeraetAktivieren && !IstHilfe(schluessel))
             {
                 string instanzId;
                 parameter.TryGetValue("instanzId", out instanzId);
@@ -798,15 +806,17 @@ namespace WartungsToolbox
             string verlust = null;
             if (m != null && m.Stufe >= Massnahme.StufeUnumkehrbar)
                 verlust = m.VerlustMit(b != null && b.Parameter != null ? b.Parameter : new Dictionary<string, string>());
+            // Beim Schutz sagt der Punkt genauer als die gemeinsame Kennung, was geschieht und was es kostet.
+            Schutzpunkt punkt = m != null && IstSchutz(schluessel) ? Schutz.Finde(schluessel.Substring(Schutz.Vorsilbe.Length)) : null;
             UiPost(new
             {
                 type = "massnahmeVorschau",
                 kennung = kennung ?? "",
                 schluessel = schluessel ?? "",
-                titel = m != null ? m.Titel : (kennung ?? ""),
-                wasPassiert = m != null ? m.WasPassiert : "",
+                titel = punkt != null ? punkt.Titel : m != null ? m.Titel : (kennung ?? ""),
+                wasPassiert = punkt != null ? punkt.WasPassiert : m != null ? m.WasPassiert : "",
                 wasBleibt = m != null ? m.WasBleibt : "",
-                risiko = m != null ? m.Risiko : "",
+                risiko = punkt != null ? punkt.Nachteil : m != null ? m.Risiko : "",
                 verlust = verlust,
                 sicherung = m != null ? m.Sicherung : Massnahme.SicherungKeine,
                 rueckweg = m != null ? m.Rueckweg : Massnahme.RueckwegKeiner,
@@ -857,31 +867,33 @@ namespace WartungsToolbox
         void MassnahmeWorker(Massnahme m, Befund b, Dictionary<string, string> parameter, bool bestaetigt)
         {
             var uhr = System.Diagnostics.Stopwatch.StartNew();
-            string was = "die Maßnahme „" + m.Titel + "“";
+            string titel = Schutz.TitelMit(m, parameter);
+            string was = "die Maßnahme „" + titel + "“";
             try
             {
-                UiPost(new { type = "flowStart", mode = "massnahme", total = 3, titel = m.Titel });
+                UiPost(new { type = "flowStart", mode = "massnahme", total = 3, titel = titel });
                 // Erst den ersten Blick abwarten: der tauscht _protokoll aus, und der Anfang dieses
                 // Laufs soll in der Datei stehen, in der auch sein Ende steht.
                 ErstbefundAbwarten();
                 if (_protokoll == null) _protokoll = new Protokoll(Protokoll.NeueLaufId());
-                _protokoll.Schreibe(Protokoll.Host, Protokoll.Anfang, m.Kennung, "Maßnahme „" + m.Titel + "“ gestartet",
+                _protokoll.Schreibe(Protokoll.Host, Protokoll.Anfang, m.Kennung, "Maßnahme „" + titel + "“ gestartet",
                     new { befund = b.Schluessel, stufe = m.Stufe, bestaetigt, sicherung = m.Sicherung, parameter = ParameterText(parameter) });
 
                 // Der Dialog kommt nur, wenn noch kein Helfer da ist; sonst wäre die Zeile eine Lüge.
                 bool dialog = !HelferClient.Verbunden && !HelferClient.Abnahmeweg;
-                FlowStep(1, dialog ? "Windows fragt nach Administratorrechten" : m.Titel);
+                FlowStep(1, dialog ? "Windows fragt nach Administratorrechten" : titel);
                 IAusfuehrer a = AusfuehrerHolen(was, m.Kennung);
                 if (a == null) return;
                 if (_flowCancel) { FlowCancelled(); return; }
-                if (dialog) FlowStep(1, m.Titel);
+                if (dialog) FlowStep(1, titel);
 
-                var plan = Plan.Neu(m.Titel);
+                var plan = Plan.Neu(titel);
                 var schritt = new PlanSchritt { Kennung = m.Kennung };
                 foreach (var kv in parameter) schritt.Parameter[kv.Key] = kv.Value;
                 plan.Schritte.Add(schritt);
                 PlanErgebnis erg = PlanAusfuehren(a, plan, m.Kennung);
-                if (!MassnahmeErgebnisPruefen(erg, m.Kennung, was, MassnahmeFehlerSatz(m.Titel), "Maßnahme: " + m.Titel, uhr.Elapsed.TotalSeconds)) return;
+                TaskleisteNachstarten(erg);
+                if (!MassnahmeErgebnisPruefen(erg, m.Kennung, was, MassnahmeFehlerSatz(titel), "Maßnahme: " + titel, uhr.Elapsed.TotalSeconds)) return;
 
                 // Nach dem Eingriff neu messen, damit das Ergebnis den Zustand DANACH zeigt; im
                 // laufenden Protokoll, damit Anfang und Ende in derselben Datei stehen.
@@ -890,24 +902,39 @@ namespace WartungsToolbox
                 FlowStep(3, "Das Ergebnis wird zusammengestellt");
                 Bewerten();
 
-                // Nachweis: Befund-Parameter plus die Werte des Helfers unter ihrem Namen (8.10);
-                // seit 8.3 jeder Wert mit Punkt (dism.zustand, sfc.zustand, update.verborgen.vorher,
-                // nachweis.bestanden, rueckweg.moeglich, …), dazu neustart (M4-Entwurf 10.3). Ein
-                // Befund-Parameter gewinnt gegen einen gleichnamigen Wert.
-                var p = new Dictionary<string, string>(parameter, StringComparer.Ordinal);
-                WerteMitPunktUebernehmen(erg, p, parameter);
-                WerteUebernehmen(erg, p, WertNeustart);
-                Nachweis nw = NachweisBilden(m, m.Titel, erg, p);
-                string sicherung = SicherungName(erg.Wert(WertSicherungDatei));
-                bool rueckwegMoeglich = sicherung != null && erg.Wert(WertRueckwegMoeglich) != "0";
-                MassnahmeAbschliessen("massnahme", m.Kennung, m.Titel, b.Schluessel, "Maßnahme: " + m.Titel,
-                    erg, nw, uhr.Elapsed.TotalSeconds, sicherung, rueckwegMoeglich, null);
+                // Die Reparatur der Windows-Dateien aus der Hilfe heraus fällt dasselbe Urteil wie „Beheben“;
+                // sonst stünde die Karte „Windows-Dateien“ nach dem Lauf noch auf dem alten Befund.
+                if (m.Kennung == Kern.Regeln.Stabilitaet.MDateienReparieren) { EvaluateFiles(erg); _filesGeprueft = true; }
+
+                bool neustart;
+                object karte = PostenNachweisen(m, titel, b, parameter, erg, uhr.Elapsed.TotalSeconds, out neustart);
+                AbbruchNachPruefungMelden();
+                PublishResult("massnahme", karte, neustart);
             }
             catch (Exception ex)
             {
                 AppLog.Error("Maßnahme " + m.Kennung + " fehlgeschlagen", ex);
-                FlowFehler(m.Kennung, MassnahmeFehlerSatz(m.Titel), ex.Message);
+                FlowFehler(m.Kennung, MassnahmeFehlerSatz(titel), ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Nachweis einer gelaufenen Maßnahme bilden und festhalten (Protokoll, Verlauf, Konsole);
+        /// liefert die Nachweiskarte. Parameter des Befunds plus die Werte des Helfers unter ihrem
+        /// Namen (8.10); seit 8.3 jeder Wert mit Punkt (dism.zustand, sfc.zustand,
+        /// update.verborgen.vorher, nachweis.bestanden, rueckweg.moeglich, …), dazu neustart
+        /// (M4-Entwurf 10.3). Ein Befund-Parameter gewinnt gegen einen gleichnamigen Wert.
+        /// Gemeinsam für die einzelne Maßnahme und jeden Posten eines Bündels.
+        /// </summary>
+        object PostenNachweisen(Massnahme m, string titel, Befund b, Dictionary<string, string> parameter, PlanErgebnis erg, double sekunden, out bool neustart)
+        {
+            var p = new Dictionary<string, string>(parameter, StringComparer.Ordinal);
+            WerteMitPunktUebernehmen(erg, p, parameter);
+            WerteUebernehmen(erg, p, WertNeustart);
+            Nachweis nw = NachweisBilden(m, titel, erg, p);
+            string sicherung = SicherungName(erg.Wert(WertSicherungDatei));
+            bool rueckwegMoeglich = sicherung != null && erg.Wert(WertRueckwegMoeglich) != "0";
+            return NachweisFesthalten(m.Kennung, titel, b.Schluessel, "Maßnahme: " + titel, erg, nw, sekunden, sicherung, rueckwegMoeglich, null, out neustart);
         }
 
         /// <summary>
@@ -994,7 +1021,12 @@ namespace WartungsToolbox
                 string hinKennung = erg.Wert(WertRueckwegKennung);
                 if (string.IsNullOrEmpty(hinKennung)) hinKennung = hin != null ? hin.Kennung : null;
                 Massnahme hinNachher = Massnahmen.Finde(hinKennung) ?? hin;
-                if (hinNachher != null) { hinTitel = hinNachher.Titel; titel = "Rückgängig: " + hinTitel; }
+                if (hinNachher != null)
+                {
+                    // Beim Schutz nennt erst die Sicherung den Punkt; ohne ihn hießen alle Einträge gleich.
+                    hinTitel = Schutz.TitelMit(hinNachher, new Dictionary<string, string> { { Schutz.Parameter, erg.Wert("rueckweg.parameter." + Schutz.Parameter) } });
+                    titel = "Rückgängig: " + hinTitel;
+                }
 
                 // rueckweg.kennung, rueckweg.parameter.<name>, nachweis.bestanden und nachweis.satz
                 // kommen wie alle Werte mit Punkt generisch mit (8.9, M4-Entwurf 10.3), neustart eigens.
@@ -1006,7 +1038,10 @@ namespace WartungsToolbox
                 Nachweis nw = rueckweg == null
                     ? Nachweis.Unlesbar("Der Katalog dieser Fassung kennt keinen Nachweis für den Rückweg; ob der frühere Zustand wieder gilt, bleibt offen.")
                     : NachweisBilden(rueckweg, titel, erg, p);
-                MassnahmeAbschliessen("rueckweg", KennungRueckweg, titel, null, titel, erg, nw, uhr.Elapsed.TotalSeconds, null, false, hinKennung);
+                bool neustart;
+                object karte = NachweisFesthalten(KennungRueckweg, titel, null, titel, erg, nw, uhr.Elapsed.TotalSeconds, null, false, hinKennung, out neustart);
+                AbbruchNachPruefungMelden();
+                PublishResult("rueckweg", karte, neustart);
             }
             catch (Exception ex)
             {
@@ -1061,18 +1096,18 @@ namespace WartungsToolbox
         }
 
         /// <summary>
-        /// Gemeinsames Ende von Maßnahme und Rückweg: Zeile nachweis im Protokoll, Verlaufseintrag
-        /// (good bei bestanden, warn bei nicht bestanden oder nicht messbar, bad nur bei Exit != 0;
-        /// Entwurf 9.3) mit der Sicherungsdatei, wenn der Rückweg über sie möglich ist, dann das
-        /// Ergebnis mit der Nachweiskarte. schluessel ist der Befund der Karte (null beim
+        /// Gemeinsames Ende von Maßnahme, Bündelposten und Rückweg: Zeile nachweis im Protokoll,
+        /// Verlaufseintrag (good bei bestanden, warn bei nicht bestanden oder nicht messbar, bad nur
+        /// bei Exit != 0; Entwurf 9.3) mit der Sicherungsdatei, wenn der Rückweg über sie möglich ist.
+        /// Liefert die Nachweiskarte für PublishResult. schluessel ist der Befund der Karte (null beim
         /// Rückweg), hinKennung die Hin-Maßnahme (nur beim Rückweg).
         /// </summary>
-        void MassnahmeAbschliessen(string mode, string kennung, string titel, string schluessel, string verlaufAktion,
-                                   PlanErgebnis erg, Nachweis nw, double sekunden, string sicherung, bool rueckwegMoeglich, string hinKennung)
+        object NachweisFesthalten(string kennung, string titel, string schluessel, string verlaufAktion,
+                                  PlanErgebnis erg, Nachweis nw, double sekunden, string sicherung, bool rueckwegMoeglich, string hinKennung, out bool neustart)
         {
             string satzArt = nw.Unbestimmt ? "Nachweis nicht messbar: " : (nw.Bestanden ? "Nachweis bestanden: " : "Nachweis nicht bestanden: ");
             string kind = erg.Exit != PlanErgebnis.Ok ? "bad" : (nw.Bestanden ? "good" : "warn");
-            bool neustart = nw.Neustart || erg.Wert(WertNeustart) == "1";
+            neustart = nw.Neustart || erg.Wert(WertNeustart) == "1";
             if (_protokoll != null)
                 _protokoll.Schreibe(Protokoll.Host, Protokoll.Nachweis, kennung, satzArt + nw.Satz,
                     new { bestanden = nw.Bestanden, unbestimmt = nw.Unbestimmt, neustart, exit = erg.Exit, sekunden = (int)sekunden, sicherung, rueckwegMoeglich, hinKennung });
@@ -1085,8 +1120,7 @@ namespace WartungsToolbox
             AppLog.Info(verlaufAktion + ": " + satzArt + nw.Satz + (sicherung != null ? " (Sicherung " + sicherung + ")" : ""));
             FlowLog((nw.Bestanden ? "✔  " : "●  ") + satzArt + nw.Satz, nw.Bestanden ? LogKind.Good : LogKind.Warn);
             if (neustart) FlowLog("●  Die Änderung wirkt vollständig erst nach einem Neustart.", LogKind.Warn);
-            AbbruchNachPruefungMelden();
-            PublishResult(mode, new
+            return new
             {
                 kennung = kennung,
                 titel = titel,
@@ -1101,7 +1135,7 @@ namespace WartungsToolbox
                 sicherung = sicherung,
                 rueckwegMoeglich = rueckwegMoeglich,
                 hinKennung = hinKennung,
-            }, neustart);
+            };
         }
 
         /// <summary>
@@ -1115,7 +1149,7 @@ namespace WartungsToolbox
         /// bekommt der Verlauf einen Eintrag, wenn der Lauf ohne Nachweis endet (Abbruch mitten im
         /// Schritt, Absage, Fehler), der Helfer aber schon eine Sicherung geschrieben hat: die
         /// Abbruch-Nachfrage verspricht „eine angelegte Sicherung bleibt liegen“, und ohne Eintrag
-        /// führte kein Knopf mehr zu ihr. Den Dateinamen trägt der Eintrag wie in MassnahmeAbschliessen
+        /// führte kein Knopf mehr zu ihr. Den Dateinamen trägt der Eintrag wie in NachweisFesthalten
         /// nur, wenn der Rückweg möglich ist. true nur, wenn die Werte ausgewertet werden dürfen.
         /// </summary>
         bool MassnahmeErgebnisPruefen(PlanErgebnis erg, string kennung, string was, string fehlerSatz, string verlaufAktion, double sekunden)
@@ -1347,7 +1381,7 @@ namespace WartungsToolbox
             k.Fortschritt = delegate (int schritt, int gesamt, string label)
             {
                 if (_flowCancel) FlowAbbruchNachreichen(a);
-                if (gesamt > 1) FlowStep(schritt, label ?? "");
+                if (gesamt > 1) FlowStep(_buendelSchritt > 0 ? _buendelSchritt : schritt, label ?? "");
             };
             k.Abgebrochen = delegate { return _flowCancel; };
             // Lokal schreibt der Helfer-Code in dieses Protokoll und trägt dessen Lauf-Id als
@@ -1620,11 +1654,16 @@ namespace WartungsToolbox
             _filesSummary = null;
             _filesAdvice = null;
             _filesNeustart = false;
+            _filesNeuInstallieren = false;
 
             string dism = (erg.Wert(WertDismZustand) ?? "").Trim();
             string sfc = (erg.Wert(WertSfcZustand) ?? "").Trim();
             string hresult = erg.Wert(WertDismHresult);
             string sfcExit = erg.Wert(WertSfcExit);
+            Fehlerdeutung deutung = dism == "fehler" ? Reparatur.Deuten(hresult) : null;
+            // Nur dateien.reparieren meldet dism.repariert; nach einem solchen Lauf wäre der Rat
+            // „Lassen Sie die Reparatur laufen“ einer, dem der Nutzer gerade gefolgt ist.
+            bool nachReparatur = erg.Wert(WertDismRepariert) != null;
 
             // Beide Urteile getrennt, dann gilt das schlechtere. Bis 12.09.2026 gewann bei
             // unbekannter SFC-Ausgabe (abgebrochen, unbekannte Meldung) die DISM-Deutung, und
@@ -1661,19 +1700,27 @@ namespace WartungsToolbox
                 {
                     _filesSummary = "Die Grundbestandteile von Windows (Komponentenspeicher) sind beschädigt und lassen sich mit DISM nicht reparieren"
                                     + (sfcZustand == Zustand.Bad ? "; auch beschädigte Windows-Dateien blieben unrepariert." : ".");
-                    _filesAdvice = "Bleibt der Befund nach einem zweiten Lauf mit Internetverbindung, hilft nur eine Windows-Reparaturinstallation (Inplace-Upgrade); eigene Dateien und Programme bleiben dabei erhalten.";
+                    _filesNeuInstallieren = true;
+                    _filesAdvice = NeuInstallierenRat();
                 }
                 else
                 {
-                    _filesSummary = "Es wurden beschädigte Windows-Dateien gefunden, die nicht alle repariert werden konnten.";
-                    _filesAdvice = "Lassen Sie die Reparatur laufen. Bleibt der Befund, hilft eine Windows-Reparaturinstallation.";
+                    string dateien = erg.Wert(WertSfcDateien), anzahl = erg.Wert(WertSfcAnzahl);
+                    _filesSummary = (nachReparatur ? "Einige beschädigte Windows-Dateien ließen sich nicht reparieren" : "Es wurden beschädigte Windows-Dateien gefunden")
+                                    + (string.IsNullOrEmpty(dateien) ? "." : " (" + anzahl + "): " + dateien + ".");
+                    _filesNeuInstallieren = nachReparatur;
+                    _filesAdvice = !nachReparatur ? "Lassen Sie die Reparatur laufen."
+                        : (deutung == null ? "" : "Den Ersatz verhinderte ein Fehler: " + deutung.Bedeutung + " " + deutung.Hilft + " ") + NeuInstallierenRat();
                 }
                 return;
             }
             if (zustand == Zustand.Warn)
             {
                 _filesSummary = "An den Grundbestandteilen von Windows wurden Beschädigungen gefunden; sie sind reparierbar, solange Windows Update erreichbar ist.";
-                _filesAdvice = "Lassen Sie die Reparatur laufen. Sie holt die fehlenden Bestandteile über das Internet neu.";
+                _filesNeuInstallieren = nachReparatur;
+                _filesAdvice = nachReparatur
+                    ? "Prüfen Sie die Internetverbindung und starten Sie die Reparatur noch 1-mal. " + NeuInstallierenRat()
+                    : "Lassen Sie die Reparatur laufen. Sie holt die fehlenden Bestandteile über das Internet neu.";
                 return;
             }
             if (zustand == Zustand.Unknown)
@@ -1690,6 +1737,7 @@ namespace WartungsToolbox
                     _filesSummary = "Die Grundbestandteile sind geprüft, aber " + sfcSatz + ".";
                 else
                     _filesSummary = "Die Dateien sind geprüft, aber " + dismSatz + ".";
+                if (deutung != null) _filesAdvice = deutung.Bedeutung + " " + deutung.Hilft;
                 return;
             }
             _filesSummary = repariert
@@ -1697,6 +1745,19 @@ namespace WartungsToolbox
                 : "Alle geschützten Windows-Dateien und die Grundbestandteile von Windows sind in Ordnung.";
             if (_filesNeustart)
                 _filesAdvice = "Starten Sie den PC einmal neu, damit die Reparatur vollständig abgeschlossen ist.";
+        }
+
+        /// <summary>
+        /// Der letzte Schritt, wenn DISM und SFC ausgereizt sind: Windows über sich selbst installieren.
+        /// Seit Windows 11 22H2 (Build 22621) kann Windows das ohne Datenträger aus den Einstellungen;
+        /// davor führt der Weg über das Installationsprogramm von Microsoft.
+        /// </summary>
+        string NeuInstallierenRat()
+        {
+            int build = _bild != null ? _bild.Windows.Build : 0;
+            return build >= Hilfe.BuildNeuinstallation
+                ? "Bleibt der Befund, installieren Sie Windows über sich selbst: unter „Wiederherstellung“ bei „Probleme mithilfe von Windows Update beheben“ auf „Jetzt neu installieren“. Dateien, Programme und Einstellungen bleiben dabei erhalten."
+                : "Bleibt der Befund, installieren Sie Windows über sich selbst: Installationsprogramm von Microsoft laden, setup.exe im laufenden Windows starten und „Persönliche Dateien und Apps behalten“ wählen. Wählen Sie etwas anderes, sind die Programme weg.";
         }
 
         // ---------------------------------------------------------------- Ergebnis
@@ -1772,6 +1833,8 @@ namespace WartungsToolbox
                 state = _filesState,
                 summary = _filesSummary ?? "Noch nicht geprüft. Die Tiefenprüfung dauert 5 bis 10 Minuten und verändert nichts.",
                 advice = _filesAdvice,
+                // Ziel der Ansicht (Hilfe.AnsichtAdresse), an das der Knopf der Karte führt; null = kein Knopf.
+                ansicht = _filesNeuInstallieren && _bild != null && _bild.Windows.Build >= Hilfe.BuildNeuinstallation ? "wiederherstellung" : null,
                 detail = (string)null,
                 canFix = _filesState == Zustand.Warn || _filesState == Zustand.Bad,
                 probleme = (_filesState == Zustand.Warn || _filesState == Zustand.Bad) ? 1 : 0,
@@ -1783,11 +1846,11 @@ namespace WartungsToolbox
         /// <summary>
         /// Stellt das Ergebnis zusammen und schickt es an die Oberfläche. nachweis (nur bei mode
         /// massnahme oder rueckweg, Entwurf 9.1) ist die Nachweiskarte; der Verlaufseintrag dieser
-        /// beiden Wege steht dann schon (MassnahmeAbschliessen: „Maßnahme: …“ mit Sicherungsdatei),
+        /// beiden Wege steht dann schon (NachweisFesthalten: „Maßnahme: …“ mit Sicherungsdatei),
         /// ein zweiter „Prüfung“-Eintrag wäre eine Lüge. neustart ergänzt das Feld restart, wenn
         /// der Nachweis erst nach einem Neustart gilt.
         /// </summary>
-        void PublishResult(string mode, object nachweis = null, bool neustart = false)
+        void PublishResult(string mode, object nachweis = null, bool neustart = false, object buendel = null)
         {
             var zeilen = new List<object> { DateiZeile() };
             zeilen.AddRange(_ergebnisse.Select(Bereichszeile));
@@ -1802,7 +1865,7 @@ namespace WartungsToolbox
             // der Reparatur der Windows-Dateien oder aus dem Nachweis einer Maßnahme.
             bool restart = befunde.Any(b => b.IstProblem && b.Schluessel != null && b.Schluessel.StartsWith("update.neustart"))
                            || _filesNeustart || neustart;
-            bool massnahme = mode == "massnahme" || mode == "rueckweg";
+            bool massnahme = mode == "massnahme" || mode == "rueckweg" || mode == "buendel";
 
             if (mode != "answer")
             {
@@ -1835,6 +1898,8 @@ namespace WartungsToolbox
                 befunde = befunde.Select(BefundZeile).ToArray(),
                 // Nachweiskarte (Entwurf 9.1); null bei allen anderen Wegen, die Oberfläche zeigt sie nur bei mode massnahme|rueckweg.
                 nachweis = nachweis,
+                // { titel, posten[] } nach „Mehreres auf einmal beheben“ (host/HilfeFlow.cs), sonst null.
+                buendel = buendel,
             });
 
             if (mode != "answer") NachlaufStarten();

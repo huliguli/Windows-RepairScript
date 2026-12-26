@@ -36,6 +36,7 @@
 
     <div class="mainrow">
       <button class="btn btn-primary" id="btn-check">PC jetzt prüfen</button>
+      <button class="btn btn-ghost btn-md" id="btn-hilfe" data-go="hilfe">Etwas geht nicht?</button>
       <span class="hint" id="start-hint">Dauert wenige Sekunden und verändert nichts.</span>
     </div>
 
@@ -68,6 +69,7 @@
     <div class="foot">
       <span class="foot-l" id="admin-line"></span>
       <span class="foot-r">
+        <button class="link" data-go="schutz">Schutz verstärken</button>
         <button class="link" data-go="tools">Alle Werkzeuge</button>
         <button class="link" data-go="history">Verlauf</button>
         <button class="link" data-go="settings">Einstellungen</button>
@@ -184,7 +186,7 @@
         <h1 id="sub-title"></h1>
         <p id="sub-lead"></p>
       </div>
-      <button class="btn btn-ghost" data-go="tools">Zurück</button>
+      <button class="btn btn-ghost" id="sub-zurueck" data-go="tools">Zurück</button>
     </div>
     <div id="sub-body"></div>
     <div class="foot"><span class="foot-l" id="sub-foot"></span></div>

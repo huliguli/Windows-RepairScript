@@ -78,6 +78,7 @@ namespace WartungsToolbox.Kern
             RueckwegTabelle();
             AnsichtUndRat();
             Meilenstein2();
+            HilfeTabelle();   // Massnahmen.Hilfe.cs (8.5)
         }
 
         // ================================================================== Netz
@@ -1477,7 +1478,7 @@ namespace WartungsToolbox.Kern
                 return Nachweis.Unlesbar("Weder DISM noch SFC haben ein Ergebnis gemeldet (dism.zustand und sfc.zustand fehlen); ohne Ergebnis gibt es keinen Nachweis.");
             string dismSatz, sfcSatz;
             bool dismGut = DismGut(dism, Wert(p, "dism.repariert") == "1", Wert(p, "dism.hresult"), out dismSatz);
-            bool sfcGut = SfcGut(sfc, Wert(p, "sfc.exit"), out sfcSatz);
+            bool sfcGut = SfcGut(sfc, Wert(p, "sfc.exit"), Wert(p, "sfc.dateien"), out sfcSatz);
             string satz = dismSatz + " " + sfcSatz;
             if (!dismGut || !sfcGut) return Nachweis.Nein(satz);
             if (Wert(p, "neustart") == "1") return Nachweis.NachNeustart(satz + " SFC verlangt 1 Neustart, erst danach gelten alle ersetzten Dateien.");
@@ -1491,19 +1492,19 @@ namespace WartungsToolbox.Kern
                 case "healthy": satz = "DISM: der Komponentenspeicher ist in Ordnung (healthy" + (repariert ? ", durch RestoreHealth repariert, nichts blieb beschädigt" : ", nichts zu ersetzen") + ")."; return true;
                 case "repairable": satz = "DISM: der Komponentenspeicher ist weiterhin beschädigt, aber reparierbar (repairable); RestoreHealth hat ihn nicht vollständig repariert."; return false;
                 case "nonrepairable": satz = "DISM: der Komponentenspeicher ist beschädigt und nicht reparierbar (nonrepairable); es hilft nur eine Reparaturinstallation von Windows."; return false;
-                case "fehler": satz = "DISM: der Aufruf scheiterte (" + (string.IsNullOrEmpty(hresult) ? "ohne Code" : "HRESULT " + hresult) + "); nichts wurde repariert."; return false;
+                case "fehler": satz = "DISM: der Aufruf scheiterte (" + (string.IsNullOrEmpty(hresult) ? "ohne Code" : "HRESULT " + hresult) + "); nichts wurde repariert." + (Reparatur.Deuten(hresult) == null ? "" : " " + Reparatur.Deuten(hresult).Bedeutung); return false;
                 case null: case "": satz = "DISM: kein Ergebnis gemeldet (dism.zustand fehlt); ohne Ergebnis gilt nichts als repariert."; return false;
                 default: satz = "DISM: unlesbares Ergebnis „" + zustand + "“ (weder healthy, repairable, nonrepairable noch fehler); ohne lesbares Ergebnis gilt nichts als repariert."; return false;
             }
         }
 
-        static bool SfcGut(string zustand, string exit, out string satz)
+        static bool SfcGut(string zustand, string exit, string dateien, out string satz)
         {
             switch (zustand)
             {
                 case "ohneBefund": satz = "SFC: keine beschädigte Systemdatei gefunden (0 ersetzt)."; return true;
                 case "repariert": satz = "SFC: beschädigte Systemdateien wurden ersetzt (repariert, keine blieb beschädigt)."; return true;
-                case "nichtRepariert": satz = "SFC: beschädigte Systemdateien konnten nicht ersetzt werden (nichtRepariert); Einzelheiten stehen in CBS.log."; return false;
+                case "nichtRepariert": satz = "SFC: beschädigte Systemdateien konnten nicht ersetzt werden (nichtRepariert); " + (string.IsNullOrEmpty(dateien) ? "Einzelheiten stehen in CBS.log." : "betroffen: " + dateien + "."); return false;
                 case "fehler": satz = "SFC: der Aufruf scheiterte (Exit " + (string.IsNullOrEmpty(exit) ? "unbekannt" : exit) + "); nichts wurde ersetzt."; return false;
                 case null: case "": satz = "SFC: kein Ergebnis gemeldet (sfc.zustand fehlt); ohne Ergebnis gilt nichts als repariert."; return false;
                 default: satz = "SFC: unlesbares Ergebnis „" + zustand + "“ (weder ohneBefund, repariert, nichtRepariert noch fehler); ohne lesbares Ergebnis gilt nichts als repariert."; return false;

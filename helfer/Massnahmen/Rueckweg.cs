@@ -196,6 +196,7 @@ namespace WartungsToolbox.Helfer
                     if (MassnahmenM3.ZurueckNetzBekannt(si.Kennung)) return MassnahmenM3.ZurueckNetzPruefen(si);
                     if (MassnahmenM3.ZurueckSicherheitBekannt(si.Kennung)) return MassnahmenM3.ZurueckSicherheitPruefen(si);
                     if (MassnahmenM3.ZurueckLeistungBekannt(si.Kennung)) return MassnahmenM3.ZurueckLeistungPruefen(si);
+                    if (MassnahmenM3.ZurueckSchutzBekannt(si.Kennung)) return MassnahmenM3.ZurueckSchutzPruefen(si);
                     return "Für die Kennung „" + Massnahmenbau.Kurz(si.Kennung) + "“ gibt es keinen Rückweg.";
             }
         }
@@ -303,6 +304,7 @@ namespace WartungsToolbox.Helfer
                     if (MassnahmenM3.ZurueckNetzBekannt(si.Kennung)) MassnahmenM3.ZurueckNetz(k, si);
                     else if (MassnahmenM3.ZurueckSicherheitBekannt(si.Kennung)) MassnahmenM3.ZurueckSicherheit(k, si);
                     else if (MassnahmenM3.ZurueckLeistungBekannt(si.Kennung)) MassnahmenM3.ZurueckLeistung(k, si);
+                    else if (MassnahmenM3.ZurueckSchutzBekannt(si.Kennung)) MassnahmenM3.ZurueckSchutz(k, si);
                     else throw new InvalidOperationException("Für die Kennung „" + si.Kennung + "“ gibt es keinen Rückweg.");
                     break;
             }

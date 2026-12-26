@@ -30,6 +30,25 @@ namespace WartungsToolbox.Sammler.Quellen
         const string DefaultNs = @"root\default";
         const string Cimv2 = @"root\cimv2";
 
+        /// <summary>
+        /// Rettungsumgebung: ReAgent.xml ist ohne Rechte lesbar, reagentc /info braucht sie und
+        /// antwortet in der Sprache des Systems. InstallState state: 1 = Enabled, 0 = Disabled.
+        /// Auch der Helfer liest hierueber nach (systemschutz.rettung.einschalten).
+        /// </summary>
+        public static void Rettung(Systembild s)
+        {
+            Sammler.Versuch(s, "datei.reagent", () =>
+            {
+                string pfad = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"System32\Recovery\ReAgent.xml");
+                if (!System.IO.File.Exists(pfad)) { Sammler.Fehler(s, "datei.reagent", Fehler.Fehlt, "ReAgent.xml fehlt"); return; }
+                var x = new System.Xml.XmlDocument { XmlResolver = null };
+                x.Load(pfad);
+                var n = x.SelectSingleNode("/WindowsRE/InstallState/@state");
+                if (n == null) { Sammler.Fehler(s, "datei.reagent", Fehler.Fehlt, "InstallState fehlt in ReAgent.xml"); return; }
+                s.Systemschutz.RettungAn = n.Value == "1" ? true : n.Value == "0" ? false : (bool?)null;
+            });
+        }
+
         public static void Erfassen(Systembild s)
         {
             var z = s.Systemschutz;
@@ -47,6 +66,8 @@ namespace WartungsToolbox.Sammler.Quellen
                 z.SessionInterval = Wmi.Ganz(liste[0], "RPSessionInterval");
                 if (z.SessionInterval.HasValue) intervallAn = z.SessionInterval.Value > 0;
             });
+
+            Rettung(s);
 
             Sammler.Versuch(s, "registry.systemrestore", () =>
             {

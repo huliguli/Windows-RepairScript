@@ -7,7 +7,7 @@
 # Aufruf:  .\tests\run-tests.ps1
 # Ergebnis: ExitCode 0 = alles gruen, 1 = mindestens ein Test rot.
 #
-# Stand 26.12.2026: 71 Pruefungen (39 bis 8.0, 13 mit 8.1 in der Gruppe "v8.1: Helfer und
+# Stand 26.12.2026: 72 Pruefungen (39 bis 8.0, 13 mit 8.1 in der Gruppe "v8.1: Helfer und
 # Rechte"; nach dem adversarischen Gegenlesen kamen die bin-Frischepruefung und der
 # Pipe-Zugriffsschutz dazu; 9 mit 8.2 in der Gruppe "v8.2: Massnahmen": Trockenlauf der
 # M3-Kennungen, Ablehnungen, Sicherungsdatei-Herkunft, Rueckweg-Inhalt, kein PowerShell in
@@ -15,19 +15,34 @@
 # netz.dnscache.leeren live; 9 mit 8.3 in der Gruppe "v8.3: Stufe 3": Trockenlauf der
 # M4-Kennungen, Ablehnungen, Bestaetigungspflicht, Export-Herkunft und Rueckweg-Inhalt M4,
 # DISM nur als API, Techniker-Nachrichten, Update-Weg trocken, Zeitplan-Sperre und Zeitbudget,
-# DLL-Suchpfad; 1 mit 8.4: Selbststart-Aufgabe). Die Zahl steht in $erwartet und wird am Ende gegen die gelaufenen
-# Pruefungen gehalten: eine still uebersprungene Pruefung faellt so auf.
+# DLL-Suchpfad; 1 mit 8.4: Selbststart-Aufgabe; 1 mit 8.5: Hilfe und Schutz). Die Zahl steht in
+# $erwartet und wird am Ende gegen die gelaufenen Pruefungen gehalten: eine still uebersprungene Pruefung faellt so auf.
 #
 # Laeuft unter Windows PowerShell 5.1 (CI: shell: powershell) UND unter pwsh 7: keine ??- und
 # ?:-Operatoren, keine Cmdlets, die es nur in 7 gibt. Die Datei ist UTF-8 ohne BOM und wird von
 # 5.1 als ANSI gelesen - deshalb stehen Umlaute hier nur als \u-Ersatz in Mustern, nie in
 # Ausgabe-Texten.
 
+# Teile (seit 8.5): ohne Parameter laeuft alles am Stueck, so auch in der CI. -Teil 1, 2 oder 3 faehrt
+# nur diesen Teil; tools\lauf-suite.ps1 startet alle drei gleichzeitig und zaehlt sie zusammen (rund
+# 40 statt 90 s). Was ein Teil auslaesst, zaehlt er mit; jeder Teil meldet seine eigene Zahl.
+param([ValidateSet(0, 1, 2, 3)][int]$Teil = 0)
+
 $ErrorActionPreference = 'Stop'
+# Im Teillauf bricht jeder Zugriff auf eine Variable ab, die nur ein anderer Teil setzt.
+if ($Teil -ne 0) { Set-StrictMode -Version 1 }
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $failed = 0
 $passed = 0
-$erwartet = 71
+$erwartet = 72
+$ausgelassen = 0
+
+# Klammer um einen Abschnitt: $true, wenn er in diesem Lauf dran ist; sonst zaehlen seine Pruefungen als ausgelassen.
+function Im-Teil([int]$nummer, [int]$anzahl) {
+    if ($Teil -eq 0 -or $Teil -eq $nummer) { return $true }
+    $script:ausgelassen += $anzahl
+    return $false
+}
 
 function Test-Result([string]$name, [bool]$ok, [string[]]$details) {
     if ($ok) {
@@ -65,6 +80,7 @@ $csFiles  = Get-ChildItem (Join-Path $root 'src'),(Join-Path $root 'host'),(Join
 $docFiles = @(Get-Item (Join-Path $root 'README.md')) + @(Get-Item (Join-Path $root 'CHANGELOG.md'))
 $allFiles = @($uiFiles) + @($csFiles) + @($docFiles)
 
+if (Im-Teil 1 36) {
 Write-Host "`nOberflaeche laeuft ueberhaupt" -ForegroundColor Cyan
 
 # Ein Syntaxfehler in app.js legt die GESAMTE Oberflaeche lahm: kein Symbol, kein
@@ -706,6 +722,7 @@ Test-Result "Jeder Werkzeugschritt im Helfer hat eine Zeitgrenze" ($hits.Count -
 # jeden Schritt ausgeben und mit dem PowerShell-Parser pruefen - vor dem Release, nicht
 # beim Nutzer.
 $hits = @()
+$katalogTitel = @{}
 $exe = Join-Path $env:TEMP ('WW_KatalogProbe_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.exe')
 try {
     $bauOut = & (Join-Path $root 'tools\csc.ps1') -Out $exe -Target exe `
@@ -718,6 +735,7 @@ try {
         for ($id = 0; $id -lt $anzahl; $id++) {
             $txt = (& $exe $id) -join "`n"
             $titel = ($txt -split "`n")[0]
+            $katalogTitel[$id] = ($titel -replace '^#+\s*', '').Trim()
             $teile = $txt -split '<<STEP powershell.exe>>' | Select-Object -Skip 1
             $k = 0
             foreach ($s in $teile) {
@@ -805,10 +823,12 @@ if ($probenCode -ne 0) { $hits += "Kernproben rot (ExitCode $probenCode)"; $hits
 $zahl = 0
 if ($probenText -match 'Ergebnis: (\d+) bestanden') { $zahl = [int]$Matches[1] }
 if ($zahl -lt 1500) { $hits += "Nur $zahl Zusicherungen gelaufen - erwartet werden mindestens 1500 (Grundmenge, Stand 12.09.2026: 2172)" }
-if ($probenText -notmatch ', 11 Probenklassen') { $hits += "Nicht 11 Probenklassen gelaufen (eine Datei fehlt oder 'Laufen' ist nicht mehr public static; seit 8.4 mit EinordnungProben)" }
+if ($probenText -notmatch ', 12 Probenklassen') { $hits += "Nicht 12 Probenklassen gelaufen (eine Datei fehlt oder 'Laufen' ist nicht mehr public static; seit 8.5 mit HilfeProben)" }
 $bilder = @(Get-ChildItem (Join-Path $root 'tests\aufzeichnungen') -Filter 'gepflanzt-*.json' -ErrorAction SilentlyContinue)
 if ($bilder.Count -lt 70) { $hits += "Nur $($bilder.Count) gepflanzte Testbilder - erwartet werden mindestens 70 (Stand 12.09.2026: 80)" }
 Test-Result "Kernproben gruen ($zahl Zusicherungen, $($bilder.Count) gepflanzte Bilder)" ($hits.Count -eq 0) $hits
+}   # Teil 1
+if (Im-Teil 3 1) {
 
 # Die Sammlerprobe: der echte Sammler laeuft auf diesem Rechner (nicht erhoeht in der CI ist
 # er erhoeht - beides ist erlaubt), schreibt ein redigiertes Systembild und prueft die
@@ -872,6 +892,8 @@ finally {
     Remove-Item $exe, $bild -ErrorAction SilentlyContinue
 }
 Test-Result "Sammler laeuft, redigiert und meldet fehlende Rechte (Papierkorb gezaehlt oder als Fehler vermerkt, hosts am Standardort)" ($hits.Count -eq 0) $hits
+}   # Teil 3
+if (Im-Teil 1 2) {
 
 # Jede Frage des Systems muss in der Oberflaeche beantwortbar sein: die Karte schickt
 # 'antwort' mit 'absicht' oder 'reparieren', der Host merkt es sich (Entscheidungen) und
@@ -898,6 +920,7 @@ $fixBlock = [regex]::Match($cfText, "void StartFix\(\)(?s).{0,1800}?_flowThread\
 if (-not $fixBlock.Success) { $hits += "StartFix nicht auffindbar" }
 elseif ($fixBlock.Value -notmatch '_filesState == Zustand\.Bad \|\| _filesState == Zustand\.Warn') { $hits += "StartFix prueft nicht, ob ein Befund vorliegt" }
 Test-Result "Keine Reparatur ohne Befund" ($hits.Count -eq 0) $hits
+}   # Teil 1
 
 Write-Host "`nv8.1: Helfer und Rechte" -ForegroundColor Cyan
 
@@ -909,7 +932,11 @@ Write-Host "`nv8.1: Helfer und Rechte" -ForegroundColor Cyan
 # in ProgramData entstehen nur Protokolldateien, und die werden hinterher entfernt.
 
 $exeApp = Join-Path $root 'bin\WindowsWartung.exe'
+$assemblyVersion = '8.1.0.0'
+$av = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'src\AssemblyInfo.cs'), [Text.Encoding]::UTF8), 'AssemblyVersion\("([\d.]+)"\)')
+if ($av.Success) { $assemblyVersion = $av.Groups[1].Value }
 $protokollOrdner = Join-Path $env:ProgramData 'WindowsWartung\protokoll'
+$pipeUtf8 = New-Object Text.UTF8Encoding $false
 
 # Plan-Datei fuer --helfer --plan: dieselbe Form, die kern\Plan.cs liest (Json.LesenDatei<Plan>).
 function Schreibe-Plan([string]$planId, [object[]]$schritte) {
@@ -1023,6 +1050,7 @@ function Lies-Sicherungsnummer {
     } catch { return $null }
 }
 
+if (Im-Teil 1 7) {
 # 0. bin\ ist eine Kopie, und build.ps1 ruft diese Suite nicht auf. Die Proben 4, 5, 5b, 6, 6b und 8
 # fahren die gebaute EXE: ist sie aelter als die juengste Quelle, laufen sie gegen einen alten
 # Stand und bleiben gruen, obwohl die Aenderung nie uebersetzt wurde (der Versionsvergleich in
@@ -1069,7 +1097,6 @@ if ($manifestZeilen -eq 0) { $hits += "build.ps1 bettet src\app.manifest nicht e
 $identitaet = [regex]::Match($manifest, '<assemblyIdentity\b[^>]*>')
 $mv = [regex]::Match($identitaet.Value, 'version="([0-9.]+)"')
 $av = [regex]::Match($asmInfo, 'AssemblyVersion\("([0-9.]+)"\)')
-$assemblyVersion = '8.1.0.0'
 if (-not $identitaet.Success -or -not $mv.Success -or -not $av.Success) { $hits += "Version im Manifest oder in src\AssemblyInfo.cs nicht lesbar" }
 else {
     $assemblyVersion = $av.Groups[1].Value
@@ -1348,6 +1375,8 @@ finally {
     Remove-Item (Join-Path $protokollOrdner 'evil.jsonl'), (Join-Path $wwOrdner 'evil.jsonl') -ErrorAction SilentlyContinue
 }
 Test-Result "Eine Plan-Id mit Pfadzeichen wird ersetzt, nichts landet ausserhalb von protokoll\" ($hits.Count -eq 0) $hits
+}   # Teil 1
+if (Im-Teil 3 2) {
 
 # 6. Die Pipe: derselbe Weg, den der Host nach dem UAC-Klick geht, hier ohne Erhoehung erlaubt.
 # Der Helfer wird mit --pipe <name> --sid <eigene SID> gestartet, der Client verbindet sich wie
@@ -1359,7 +1388,6 @@ $erhoeht = $false
 try { $erhoeht = (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { }
 $pipeName = 'ww-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $pipeSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$pipeUtf8 = New-Object Text.UTF8Encoding $false
 $helferProc = $null; $pipe = $null; $pipeLeser = $null
 function Pipe-Sende([string]$json) {
     $b = $pipeUtf8.GetBytes($json + "`n")
@@ -1548,6 +1576,7 @@ finally {
     }
 }
 Test-Result "Pipe-Zugriffsschutz: S-1-1-0 wird beim Start abgelehnt (Exit 7), fremde SID sperrt das eigene Konto aus ($schicht)" ($hits.Count -eq 0) $hits
+}   # Teil 3
 
 # 7. Helferprobe (Roslyn): Sicherheitsbeschreibung der Pipe, Rechte auf dem Laufzeitordner,
 # einmalige Uebernahme alter Dateien, Lauf-Id als Dateiname - alles in einem Wegwerf-Ordner.
@@ -1592,6 +1621,7 @@ function Helferprobe-Exe {
     if ($script:helferprobeFehler) { return $null }
     return $script:helferprobeExe
 }
+if (Im-Teil 1 4) {
 $hits = @()
 try {
     $exe = Helferprobe-Exe
@@ -1735,6 +1765,7 @@ foreach ($f in (Get-ChildItem (Join-Path $root 'src'),(Join-Path $root 'host'),(
     }
 }
 Test-Result "Kein RunJobs und keine Job-Klasse mehr (jeder Lauf ist ein Plan)" ($hits.Count -eq 0) $hits
+}   # Teil 1
 
 Write-Host "`nv8.2: Massnahmen" -ForegroundColor Cyan
 
@@ -1761,7 +1792,11 @@ function Lies-Schutzwerte {
         @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'EnableLUA'),
         @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'ConsentPromptBehaviorAdmin'),
         @('HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem', 'DisableDeleteNotification'),
-        @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore', 'SystemRestorePointCreationFrequency')
+        @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore', 'SystemRestorePointCreationFrequency'),
+        # 8.5 (schutz.punkt.setzen): die Werte der Punkte autorun, ausfuehren und fernzugriff
+        @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', 'NoDriveTypeAutoRun'),
+        @('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', 'NoRun'),
+        @('HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server', 'fDenyTSConnections')
     )
     $teile = @()
     foreach ($p in $paare) {
@@ -1833,6 +1868,7 @@ function Lies-Objektwerte([object]$adapterIndex, [string]$geraetId, [string]$run
     return $werte
 }
 
+if (Im-Teil 2 1) {
 # Die Helferprobe (tests\HelferProbe.cs, in-process, Wegwerf-Ordner) wird fuer diese Gruppe einmal
 # uebersetzt: Pruefung 1 liest ueber ihre Gruppe kennungen die Laufzeitmenge der M3-Kennungen,
 # die Pruefungen 3 und 4 fahren die Gruppen sicherung und rueckweg; entfernt wird sie im finally
@@ -1881,6 +1917,9 @@ $m3Erwartet = @('netz.dnscache.leeren', 'netz.dhcp.erneuern', 'netz.dns.zuruecks
                 'volume.scan', 'volume.optimieren', 'datentraeger.trim.einschalten', 'systemschutz.punkt.anlegen',
                 'leistung.autostart.deaktivieren', 'leistung.aufgabe.deaktivieren', 'leistung.dienst.startart',
                 'update.dienst.aktivieren', 'update.verbergen', 'geraet.aktivieren', 'rueckweg', 'wartung.massnahmen',
+                # 8.5: Neustarts haengender Windows-Teile, Rettungsumgebung, Schutzpunkte
+                'ton.dienste.neustarten', 'netz.adapter.neustarten', 'shell.neustarten', 'systemschutz.rettung.einschalten',
+                'schutz.punkt.setzen',
                 # M4 (docs\M4-ENTWURF.md 1, 8.2 Punkt 1): die 13 Kennungen der Stufe 3 und der neuen Stufe 2;
                 # dateien.reparieren, tiefenpruefung und wiederherstellungspunkt.zurueck bleiben M2-Kennungen
                 # aus helfer\Katalog.cs (ohne Massnahmenbau.Neu) und stehen deshalb nicht hier.
@@ -1900,16 +1939,27 @@ else {
 $m3ImCode = @($m3ImCode | Sort-Object -Unique)
 # Gegenprobe aus dem Code: jede Massnahmenbau.Neu("...") muss in der Laufzeitmenge liegen.
 $m3Statisch = @()
+# Seit 8.5 stehen Kennungen, die auch der Kern braucht, nur dort (kern\Massnahmen.Hilfe.cs, kern\Schutz.cs);
+# sie gelten allein in der Schreibweise mit "Kern." davor.
+$kernKonstanten = @{}
+foreach ($kf in @('kern\Massnahmen.Hilfe.cs', 'kern\Schutz.cs')) {
+    $klasse = if ($kf -like '*Schutz.cs') { 'Schutz' } else { 'Massnahmen' }
+    foreach ($m in [regex]::Matches([IO.File]::ReadAllText((Join-Path $root $kf), [Text.Encoding]::UTF8), 'const\s+string\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([a-z.]+)"')) { $kernKonstanten["Kern.$klasse." + $m.Groups[1].Value] = $m.Groups[2].Value }
+}
 foreach ($f in (Get-ChildItem $m3Ordner -File -Filter *.cs)) {
     $text = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8)
     $konstanten = @{}
     foreach ($m in [regex]::Matches($text, 'const\s+string\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([a-z.]+)"')) { $konstanten[$m.Groups[1].Value] = $m.Groups[2].Value }
     # Seit 8.3 auch qualifiziert (UpdatesMassnahmen.KennungReset, ProgrammMassnahmen.Kennung): der Klassenname
     # vor dem Punkt wird abgestreift, die Konstante muss weiter in DERSELBEN Datei stehen.
-    foreach ($m in [regex]::Matches($text, 'Massnahmenbau\.Neu\(\s*(?:"([a-z.]+)"|(?:[A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*))')) {
-        if ($m.Groups[1].Success) { $m3Statisch += $m.Groups[1].Value }
-        elseif ($konstanten.ContainsKey($m.Groups[2].Value)) { $m3Statisch += $konstanten[$m.Groups[2].Value] }
-        else { $hits += "$($f.Name): Massnahmenbau.Neu($($m.Groups[2].Value)) - die Konstante ist in der Datei nicht aufloesbar" }
+    foreach ($m in [regex]::Matches($text, 'Massnahmenbau\.Neu\(\s*(?:"([a-z.]+)"|(Kern\.[A-Za-z]+\.[A-Za-z]+)|(?:[A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*))')) {
+        if ($m.Groups[2].Success) {
+            if ($kernKonstanten.ContainsKey($m.Groups[2].Value)) { $m3Statisch += $kernKonstanten[$m.Groups[2].Value] }
+            else { $hits += "$($f.Name): Massnahmenbau.Neu($($m.Groups[2].Value)) - die Konstante steht nicht im Kern" }
+        }
+        elseif ($m.Groups[1].Success) { $m3Statisch += $m.Groups[1].Value }
+        elseif ($konstanten.ContainsKey($m.Groups[3].Value)) { $m3Statisch += $konstanten[$m.Groups[3].Value] }
+        else { $hits += "$($f.Name): Massnahmenbau.Neu($($m.Groups[3].Value)) - die Konstante ist in der Datei nicht aufloesbar" }
     }
 }
 foreach ($k in @($m3Statisch | Sort-Object -Unique)) { if ($m3ImCode -notcontains $k) { $hits += "Massnahmenbau.Neu('$k') steht in helfer\Massnahmen\, aber MassnahmenM3.Alle() liefert die Kennung nicht (toter Aufruf)" } }
@@ -1996,6 +2046,31 @@ else { $weggelassen += 'leistung.dienst.startart (Dienst Spooler nicht vorhanden
 if ($dienstDa['wuauserv']) { $planA += @{ kennung = 'update.dienst.aktivieren'; parameter = @{ name = 'wuauserv' } } }
 else { $weggelassen += 'update.dienst.aktivieren (Dienst wuauserv nicht vorhanden)' }
 $planA += @(@{ kennung = 'wartung.massnahmen'; parameter = @{ freigaben = 'netz.dnscache.leeren' } })
+# 8.5 (helfer\Massnahmen\Hilfe.cs, Schutz.cs), mit denselben Vorbedingungen wie im Helfer: beide
+# Tondienste vorhanden und nicht Disabled; ein echter Anschluss (MSFT_NetAdapter, ConnectorPresent) und
+# keine Fernsitzung; die Oberflaeche und die Rettungsumgebung brauchen nichts, der Punkt autorun auch nicht.
+# Ist ein Wert schon so gesetzt, meldet der Trockenlauf das und bleibt ohne bestandenen Nachweis.
+$tonGrund = $null
+foreach ($n in @('AudioEndpointBuilder', 'Audiosrv')) {
+    $d = $null
+    try { $d = Get-CimInstance Win32_Service -Filter "Name = '$n'" -ErrorAction Stop | Select-Object -First 1 } catch { }
+    if ($null -eq $d) { $tonGrund = "Dienst $n nicht vorhanden" } elseif ($d.StartMode -eq 'Disabled') { $tonGrund = "Dienst $n abgeschaltet" }
+}
+if ($null -eq $tonGrund) { $planA += @{ kennung = 'ton.dienste.neustarten'; parameter = @{} } } else { $weggelassen += "ton.dienste.neustarten ($tonGrund)" }
+$echterAnschluss = $null
+try {
+    $echterAnschluss = Get-CimInstance -Namespace 'root\StandardCimv2' -ClassName MSFT_NetAdapter -ErrorAction Stop |
+        Where-Object { $_.ConnectorPresent } | Sort-Object InterfaceIndex | Select-Object -First 1
+} catch { }
+Add-Type -AssemblyName System.Windows.Forms
+if ([Windows.Forms.SystemInformation]::TerminalServerSession) { $weggelassen += 'netz.adapter.neustarten (Fernsitzung)' }
+elseif ($null -eq $echterAnschluss) { $weggelassen += 'netz.adapter.neustarten (kein echter Netzwerkanschluss lesbar)' }
+else { $planA += @{ kennung = 'netz.adapter.neustarten'; parameter = @{ adapter = "$($echterAnschluss.InterfaceIndex)" } } }
+$planA += @(
+    @{ kennung = 'shell.neustarten'; parameter = @{} },
+    @{ kennung = 'systemschutz.rettung.einschalten'; parameter = @{} },
+    @{ kennung = 'schutz.punkt.setzen'; parameter = @{ punkt = 'autorun' } }
+)
 
 # Plan B: Run-Wert (erster Wertname ohne Semikolon), UpdateId aus dem WUA-Cache (Online=false,
 # IsInstalled=0, hoechstens 60 s in einem eigenen Prozess), Geraet mit Problemcode 22.
@@ -2181,7 +2256,9 @@ $weggelassenText = ''
 if ($weggelassen.Count -gt 0) { $weggelassenText = '; weggelassen: ' + ($weggelassen -join '; ') }
 $adapterInfo = 'ohne Adapter'
 if ($null -ne $adapterIndex) { $adapterInfo = "Adapter $adapterIndex $adapterText" }
-Test-Result "Trockenlauf der M3-Kennungen: Plan A Exit 0 ($($planA.Count) Schritte, $planASekunden s, $adapterInfo), $planBText, kein Kindprozess, keine Sicherungsdatei, 5 Registrierungswerte (SmartScreen, UAC, TRIM, Drossel der Wiederherstellungspunkte) und $lesewerteText ($($m3ImCode.Count) Kennungen zur Laufzeit; $sicherungText$weggelassenText)" ($hits.Count -eq 0) $hits
+Test-Result "Trockenlauf der M3-Kennungen: Plan A Exit 0 ($($planA.Count) Schritte, $planASekunden s, $adapterInfo), $planBText, kein Kindprozess, keine Sicherungsdatei, 8 Registrierungswerte (SmartScreen, UAC, TRIM, Drossel der Wiederherstellungspunkte, Schutzpunkte) und $lesewerteText ($($m3ImCode.Count) Kennungen zur Laufzeit; $sicherungText$weggelassenText)" ($hits.Count -eq 0) $hits
+}   # Teil 2
+if (Im-Teil 3 1) {
 
 # 2. Ablehnungen: jede Parameterpruefung einer M3-Kennung hat hier einen Fall, der VOR dem ersten
 # Eingriff mit Exit 2 und einer abgelehnt-Zeile enden muss (keine anfang-Zeile, kein Prozess).
@@ -2219,7 +2296,15 @@ $m3Faelle = @(
     @{ name = 'wartung.massnahmen freigaben "wartung.auto"'; schritte = @(@{ kennung = 'wartung.massnahmen'; parameter = @{ freigaben = 'wartung.auto' } }) },
     @{ name = 'wartung.massnahmen freigaben "Bad;Chars"'; schritte = @(@{ kennung = 'wartung.massnahmen'; parameter = @{ freigaben = 'Bad;Chars' } }) },
     @{ name = 'wartung.massnahmen freigaben "netz.dhcp.erneuern"'; schritte = @(@{ kennung = 'wartung.massnahmen'; parameter = @{ freigaben = 'netz.dhcp.erneuern' } }) },
-    @{ name = 'wartung.massnahmen freigaben "volume.optimieren"'; schritte = @(@{ kennung = 'wartung.massnahmen'; parameter = @{ freigaben = 'volume.optimieren' } }) }
+    @{ name = 'wartung.massnahmen freigaben "volume.optimieren"'; schritte = @(@{ kennung = 'wartung.massnahmen'; parameter = @{ freigaben = 'volume.optimieren' } }) },
+    # 8.5: der Anschluss nur als Zahl und nur, wenn es ihn gibt; ein Schutzpunkt nur aus der Liste, und
+    # weder ein Neustart der Oberflaeche noch ein Schutzpunkt laesst sich der stillen Wartung unterschieben.
+    @{ name = 'netz.adapter.neustarten adapter "10 OR 1=1"'; schritte = @(@{ kennung = 'netz.adapter.neustarten'; parameter = @{ adapter = '10 OR 1=1' } }) },
+    @{ name = 'netz.adapter.neustarten adapter gibt es nicht'; schritte = @(@{ kennung = 'netz.adapter.neustarten'; parameter = @{ adapter = '2147483646' } }) },
+    @{ name = 'schutz.punkt.setzen punkt leer'; schritte = @(@{ kennung = 'schutz.punkt.setzen'; parameter = @{ punkt = '' } }) },
+    @{ name = 'schutz.punkt.setzen punkt "pua;calc"'; schritte = @(@{ kennung = 'schutz.punkt.setzen'; parameter = @{ punkt = 'pua;calc' } }) },
+    @{ name = 'wartung.massnahmen freigaben "shell.neustarten"'; schritte = @(@{ kennung = 'wartung.massnahmen'; parameter = @{ freigaben = 'shell.neustarten' } }) },
+    @{ name = 'wartung.massnahmen freigaben "schutz.punkt.setzen"'; schritte = @(@{ kennung = 'wartung.massnahmen'; parameter = @{ freigaben = 'schutz.punkt.setzen' } }) }
 )
 foreach ($fall in $m3Faelle) {
     $planId = 'probe-m3abl-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -2262,6 +2347,11 @@ finally {
     Remove-Item $protokoll -ErrorAction SilentlyContinue
 }
 Test-Result "Helfer lehnt ungueltige M3-Parameter, fremde Sicherungen und nicht freischaltbare Freigaben ab (Exit 2, nichts laeuft; $($m3Faelle.Count) Faelle; $gegenText)" ($hits.Count -eq 0) $hits
+}   # Teil 3
+if (Im-Teil 1 8) {
+
+$exeM3 = Helferprobe-Exe
+$exeM3Fehler = $helferprobeFehler
 
 # 3. und 4. Sicherungsdatei-Herkunft und Rueckweg-Inhalt, in-process ueber tests\HelferProbe.cs
 # (Gruppen sicherung und rueckweg der vor Pruefung 1 uebersetzten Probe $exeM3; Probe 7 oben faehrt
@@ -2361,6 +2451,33 @@ foreach ($m in @('massnahme', 'rueckweg')) {
 }
 Test-Result "Nachrichten der Massnahmen stehen woertlich auf beiden Seiten (massnahmeVorschau, freigaben, massnahmeAusfuehren, massnahmeRueckweg, massnahmeAnsicht, freigabenSetzen)" ($hits.Count -eq 0) $hits
 
+# 7b. "Etwas geht nicht?" und "Schutz verstaerken" (8.5): Nachrichten beider Seiten, die Ziele der
+# Leitern und die Titel der Werkzeuge. kern\Hilfe.cs kennt weder src\ActionCatalog.cs noch ui\app.js;
+# eine neue Reihenfolge im Werkzeugkasten zeigte sonst still auf das falsche Werkzeug.
+$hits = @()
+foreach ($n in @('hilfeThemen', 'hilfe', 'schutz', 'buendelVorschau')) {
+    if ($hostM3 -notmatch ('type\s*=\s*"' + $n + '"')) { $hits += "Der Host sendet keine Nachricht type = ""$n""" }
+    if ($jsText2 -notmatch ("case\s+'" + $n + "'")) { $hits += "ui\app.js hat keinen Zweig case '$n'" }
+}
+foreach ($b in @('hilfeThema', 'hilfeErgebnis', 'ansichtOeffnen', 'schutzZeigen', 'buendelVorschau', 'buendelAusfuehren')) {
+    if ($shellText3 -notmatch ('type == "' + $b + '"')) { $hits += "host\ShellForm.cs versteht den Befehl ""$b"" nicht" }
+    if ($jsText2 -notmatch ("'" + $b + "'")) { $hits += "ui\app.js sendet '$b' nirgends" }
+}
+$hilfeText = [IO.File]::ReadAllText((Join-Path $root 'kern\Hilfe.cs'), [Text.Encoding]::UTF8)
+$werkzeugSchritte = @([regex]::Matches($hilfeText, 'Werkzeug\(l, (\d+), "([^"]+)"'))
+if ($werkzeugSchritte.Count -lt 5) { $hits += "kern\Hilfe.cs nennt nur $($werkzeugSchritte.Count) Werkzeugschritte (erwartet mindestens 5)" }
+foreach ($m in $werkzeugSchritte) {
+    $id = [int]$m.Groups[1].Value
+    # Umlaute zaehlen nicht mit: die Konsole gibt sie je nach Zeichensatz des Rechners anders wieder.
+    if (("$($katalogTitel[$id])" -replace '[^\x20-\x7e]+', '?') -ne ($m.Groups[2].Value -replace '[^\x20-\x7e]+', '?')) { $hits += "Werkzeug ${id}: kern\Hilfe.cs sagt '$($m.Groups[2].Value)', src\ActionCatalog.cs sagt '$($katalogTitel[$id])'" }
+}
+$innen = [regex]::Match($hilfeText, 'InnenZiele\s*=\s*\{([^}]*)\}')
+$subs = [regex]::Match($jsText2, '(?s)const SUBS = \{(.*?)\n\};')
+$innenZiele = @([regex]::Matches($innen.Groups[1].Value, '"([a-z]+)"') | ForEach-Object { $_.Groups[1].Value })
+if ($innenZiele.Count -lt 3 -or -not $subs.Success) { $hits += 'InnenZiele (kern\Hilfe.cs) oder SUBS (ui\app.js) nicht lesbar' }
+foreach ($z in $innenZiele) { if ($subs.Groups[1].Value -notmatch ("(?m)^\s*'?" + $z + "'?\s*:")) { $hits += "Die innere Ansicht '$z' steht in kern\Hilfe.cs, aber nicht in SUBS (ui\app.js)" } }
+Test-Result "Hilfe und Schutz: Nachrichten auf beiden Seiten, $($werkzeugSchritte.Count) Werkzeugtitel wie im Katalog, $($innenZiele.Count) innere Ansichten vorhanden" ($hits.Count -eq 0) $hits
+
 # 8. Freischaltbare Massnahmen: genau sechs, und volume.optimieren nicht darunter (es haengt an
 # keiner Regel; ein Kaestchen in den Einstellungen, das nie feuert, waere eine Luege, Vertrag 8.1).
 # Die Kernprobe (d) prueft die Zahl ueber den Katalog im Speicher; hier steht die Menge woertlich.
@@ -2427,6 +2544,8 @@ if ($erhoehtLive) {
     }
 }
 Test-Result "CI live: netz.dnscache.leeren ohne --trocken meldet Exit 0 und einen bestandenen Nachweis, ohne Kindprozess ($liveText)" ($hits.Count -eq 0) $hits
+}   # Teil 1
+if (Im-Teil 2 1) {
 
 Write-Host "`nv8.3: Stufe 3" -ForegroundColor Cyan
 
@@ -2674,6 +2793,8 @@ finally {
 $weggelassenText = ''
 if ($weggelassen.Count -gt 0) { $weggelassenText = '; weggelassen: ' + ($weggelassen -join '; ') }
 Test-Result "Trockenlauf der M4-Kennungen: Plan A Exit 0 ($($planA4.Count) Schritte, $planA4Sekunden s), $planB4Text, kein Kindprozess, keine Sicherung, kein Export, $m4Lesewerte (hosts, Winlogon, Firewall, Update-Ordner, Dienste, bcdedit, Papierkorb, Dirty-Bit, BootExecute)$weggelassenText" ($hits.Count -eq 0) $hits
+}   # Teil 2
+if (Im-Teil 3 1) {
 
 # 2. Ablehnungen (Exit 2, abgelehnt-Zeile, kein Prozess): die Parameterpruefungen der M4-Kennungen.
 # Die Faelle, die eine untergeschobene Sicherungsdatei brauchen (rueckweg mit export=..\hosts,
@@ -2737,6 +2858,8 @@ finally {
     Remove-Item $protokoll -ErrorAction SilentlyContinue
 }
 Test-Result "Helfer lehnt ungueltige M4-Parameter ab (Exit 2, nichts laeuft; $($m4Faelle.Count) Faelle; $gegenText)" ($hits.Count -eq 0) $hits
+}   # Teil 3
+if (Im-Teil 1 8) {
 
 # 3. Bestaetigungspflicht (Vertrag 4, 7, 10.5): der Host liest bestaetigt im Verteiler von
 # massnahmeAusfuehren und restoreRevert und lehnt Stufe 3 ohne true ab (Satz "Die Bestaetigung fehlt");
@@ -3074,17 +3197,19 @@ try {
 catch { $hits += "DLL-Suchpfad-Probe: " + $_.Exception.Message }
 finally { Remove-Item $testOrdner -Recurse -Force -ErrorAction SilentlyContinue }
 Test-Result "DLL-Suchpfad: System32 vor dem Programmordner (Koeder dwmapi.dll und cryptbase.dll neben der EXE bleiben ungeladen; $dllText)" ($hits.Count -eq 0) $hits
+}   # Teil 1
 
 Remove-Item $helferprobeExe -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
 # Die Zahl der gelaufenen Pruefungen gegen den Kopf halten: eine Pruefung, die still wegfaellt
 # (Bedingung falsch, Zweig uebersprungen), waere sonst unsichtbar.
-$gelaufen = $passed + $failed
+$gelaufen = $passed + $failed + $ausgelassen
 if ($gelaufen -ne $erwartet) {
     Write-Host ("  [FEHL] Es liefen {0} Pruefungen, erwartet werden {1} (Kopf von run-tests.ps1 anpassen)" -f $gelaufen, $erwartet) -ForegroundColor Red
     $failed++
 }
-Write-Host ("Ergebnis: {0} bestanden, {1} fehlgeschlagen (von {2} Pruefungen)" -f $passed, $failed, $erwartet) -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })
+if ($Teil -ne 0) { Write-Host ("Teil {0}: {1} Pruefungen gehoeren zu den anderen Teilen" -f $Teil, $ausgelassen) }
+Write-Host ("Ergebnis: {0} bestanden, {1} fehlgeschlagen (von {2} Pruefungen)" -f $passed, $failed, ($erwartet - $ausgelassen)) -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })
 if ($failed) { exit 1 }
 exit 0

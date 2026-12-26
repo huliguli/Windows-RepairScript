@@ -803,6 +803,8 @@ namespace WartungsToolbox.Kern
         /// <summary>MSFT_SmbServerConfiguration.EnableSMB1Protocol: der Server bietet SMB1 wirklich an; null = nicht lesbar.</summary>
         [DataMember(Name = "smb1ServerAktiv")] public bool? Smb1ServerAktiv;
         [DataMember(Name = "werDeaktiviert")] public bool? WerDeaktiviert;
+        /// <summary>Einstellungen der Ansicht "Schutz verstaerken" (seit 8.5); null = Aufzeichnung davor.</summary>
+        [DataMember(Name = "schutz")] public Schutzwerte Schutz;
         [OnDeserialized]
         void NachDemLesen(StreamingContext ctx)
         {
@@ -813,6 +815,32 @@ namespace WartungsToolbox.Kern
             if (Bitlocker == null) Bitlocker = new List<BitlockerVolume>();
         }
 
+    }
+
+    /// <summary>
+    /// Rohwerte fuer kern/Schutz.cs (seit 8.5). Jeder Wert ist null-faehig: "nicht gesetzt" und "nicht
+    /// gelesen" unterscheidet defenderGelesen (MSFT_MpPreference) bzw. registryGelesen, sonst wuerde
+    /// eine gescheiterte Abfrage wie "aus" aussehen.
+    /// </summary>
+    [DataContract]
+    public class Schutzwerte
+    {
+        [DataMember(Name = "defenderGelesen")] public bool DefenderGelesen;
+        /// <summary>PUAProtection: 0 aus, 1 blockieren, 2 nur mitschreiben.</summary>
+        [DataMember(Name = "pua")] public int? Pua;
+        /// <summary>EnableNetworkProtection: 0 aus, 1 blockieren, 2 nur mitschreiben.</summary>
+        [DataMember(Name = "netzschutz")] public int? Netzschutz;
+        /// <summary>MAPSReporting: 0 aus, 1 Grundstufe, 2 erweitert.</summary>
+        [DataMember(Name = "cloud")] public int? Cloud;
+        /// <summary>Je Regel "guid=aktion" (guid klein; 0 aus, 1 blockieren, 2 mitschreiben, 5 nicht eingerichtet, 6 warnen); null = nicht gelesen.</summary>
+        [DataMember(Name = "regeln")] public List<string> Regeln;
+        [DataMember(Name = "registryGelesen")] public bool RegistryGelesen;
+        /// <summary>HKCU Policies\Explorer NoRun: 1 = "Ausfuehren" (Windows+R) ist gesperrt; null = nicht gesetzt.</summary>
+        [DataMember(Name = "ausfuehrenGesperrt")] public int? AusfuehrenGesperrt;
+        /// <summary>HKLM Policies\Explorer NoDriveTypeAutoRun: 255 = automatische Wiedergabe fuer alle Laufwerksarten aus; null = nicht gesetzt.</summary>
+        [DataMember(Name = "autorunSperre")] public int? AutorunSperre;
+        /// <summary>HKLM Control\Remote Assistance fAllowToGetHelp: 0 = Remoteunterstuetzung aus; null = nicht gesetzt (Windows-Standard: an).</summary>
+        [DataMember(Name = "fernhilfe")] public int? Fernhilfe;
     }
 
     [DataContract]
@@ -918,6 +946,8 @@ namespace WartungsToolbox.Kern
         [DataMember(Name = "zeitpunkte")] public List<string> ZeitpunkteUtc;
         /// <summary>Aufgabe \Microsoft\Windows\Setup\PITRTask: true = vorhanden und aktiviert, false = fehlt oder deaktiviert, null = nicht gelesen. Erst sie belegt, dass die Kopien ohne Verfasser Punkte der Zeitpunktwiederherstellung sind und nicht die einer fremden Sicherungssoftware.</summary>
         [DataMember(Name = "zeitpunktAktiv")] public bool? ZeitpunktAktiv;
+        /// <summary>Rettungsumgebung (WinRE) aus System32\Recovery\ReAgent.xml, InstallState: true = eingeschaltet, false = abgeschaltet, null = nicht gelesen. Ohne sie gibt es nach einem Startfehler weder Startreparatur noch "PC zuruecksetzen".</summary>
+        [DataMember(Name = "rettung")] public bool? RettungAn;
     }
 
     [DataContract]

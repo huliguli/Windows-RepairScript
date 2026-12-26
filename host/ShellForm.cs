@@ -403,11 +403,13 @@ namespace WartungsToolbox
             if (_shotPath != null)
             {
                 SendCatalog();
+                HilfeThemenSenden();
                 SendAdmin();
                 if (_shotWaitMs > 1500) StartQuickGlance();
                 return;
             }
             SendCatalog();
+            HilfeThemenSenden();
             try { Post(new { type = "zoom", factor = _web.ZoomFactor }); } catch { }
             SendAdmin();
             CheckUpdatedMarker();   // nach einem Update: Erfolgsmeldung zeigen
@@ -1595,6 +1597,14 @@ namespace WartungsToolbox
             else if (type == "massnahmeRueckweg") MassnahmeRueckweg(Str(m, "sicherung"));
             // Feste Zuordnung (update.einstellungen.oeffnen), nichts Freies.
             else if (type == "massnahmeAnsicht") MassnahmeAnsicht(Str(m, "kennung"));
+            // --- Seit 8.5 (host/HilfeFlow.cs): Hilfe nach Beschwerde, Schutz verstaerken, Buendel.
+            else if (type == "hilfeThema") HilfeOeffnen(Str(m, "thema"));
+            else if (type == "hilfeErgebnis") HilfeErgebnis(ToInt(m, "schritt"), ToBool(m, "geholfen"));
+            // Nur Ziele aus der festen Liste in kern/Hilfe.cs, nie eine Adresse aus der Nachricht.
+            else if (type == "ansichtOeffnen") AnsichtOeffnen(Str(m, "ziel"));
+            else if (type == "schutzZeigen") SchutzZeigen();
+            else if (type == "buendelVorschau") BuendelVorschau();
+            else if (type == "buendelAusfuehren") BuendelAusfuehren(m);
             // Freigaben fuer die geplante Wartung (lokal, keine Rechte); Antwort ist freigaben.
             else if (type == "freigabenSetzen") FreigabenSetzen(m);
             // --- Techniker-Ansicht (Meilenstein 4, docs/M4-ENTWURF.md 4): nur lesen, nichts aendern.

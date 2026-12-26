@@ -114,6 +114,7 @@ namespace WartungsToolbox.Proben
         {
             // Datentraeger.cs
             DatentraegerRegel.MTrimEinschalten, DatentraegerRegel.MReparatur, DatentraegerRegel.MSpotfix, DatentraegerRegel.MScan, DatentraegerRegel.MPunktAnlegen,
+            DatentraegerRegel.MRettung,
             // Hardware.cs
             HardwareRegel.MTreiberNeu, HardwareRegel.MTreiberZurueck, HardwareRegel.MAktivieren,
             // Leistung.cs (je Eintrag/Aufgabe/Dienst die drei Konstanten, Winlogon seit M4 ausfuehrbar)
@@ -181,6 +182,12 @@ namespace WartungsToolbox.Proben
             { "update.zuruecksetzen", new string[0] },
             { "wiederherstellungspunkt.zurueck", new[] { "folge" } },
             { "update.anwenden", new[] { "sha256" } },
+            // 8.5 (kern/Massnahmen.Hilfe.cs); ihre Nachweise und Leitern pruefen die HilfeProben.
+            { "ton.dienste.neustarten", new string[0] },
+            { "netz.adapter.neustarten", new[] { "adapter" } },
+            { "shell.neustarten", new string[0] },
+            { "systemschutz.rettung.einschalten", new string[0] },
+            { "schutz.punkt.setzen", new[] { "punkt" } },
         };
 
         /// <summary>M4-Entwurf 1: genau diese Kennungen sind Stufe 3 mit Art ausfuehren (jede mit Verlust).</summary>

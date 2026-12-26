@@ -58,10 +58,27 @@ namespace WartungsToolbox.Sammler.Quellen
             Tpm(s, si);
             Konten(s, si);
             Rdp(s, si);
+            Schutzpunkte(s, si);
             Smb1(s, si);
             Smb1Konfiguration(s, si);
             Wer(s, si);
             Sammler.Versuch(s, "datei.programmordner", () => Programmordner(si));
+        }
+
+        /// <summary>
+        /// Nur was Kern.Schutz.Stand braucht (Edition, Defender, fremder Virenschutz, Remotedesktop,
+        /// Schutzwerte): der Helfer liest damit vor und nach schutz.punkt.setzen, ohne den ganzen
+        /// Bereich Sicherheit (Konten, Signaturen, Firewall) mitzumessen.
+        /// </summary>
+        public static void NurSchutz(Systembild s)
+        {
+            using (var lm = Hklm())
+            using (var k = lm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                if (k != null) s.Windows.Edition = RegStr(k, "EditionID");
+            Defender(s, s.Sicherheit);
+            DrittAv(s, s.Sicherheit);
+            Rdp(s, s.Sicherheit);
+            Schutzpunkte(s, s.Sicherheit);
         }
 
         // ------------------------------------------------------------------ Programmordner
@@ -675,6 +692,51 @@ namespace WartungsToolbox.Sammler.Quellen
                 si.RdpHerkunft = denyRichtlinie ? "richtlinie" : "lokal";
                 si.RdpNla = nla.HasValue ? nla.Value != 0 : (bool?)null;
                 si.RdpNlaHerkunft = nla.HasValue ? (nlaRichtlinie ? "richtlinie" : "lokal") : null;
+            });
+        }
+
+        /// <summary>
+        /// Rohwerte fuer "Schutz verstaerken" (kern/Schutz.cs, seit 8.5). MSFT_MpPreference liefert die
+        /// drei Zahlen auch ohne Rechte; die Regel-Kennungen (AttackSurfaceReductionRules_Ids) stehen
+        /// nicht erhoeht als "N/A: ..." da, dann bleibt Regeln null und die Ansicht sagt, dass Rechte
+        /// fehlen. Keine Regel eingerichtet liefert null-Felder: das ist eine Antwort (leere Liste).
+        /// </summary>
+        static void Schutzpunkte(Systembild s, Sicherheit si)
+        {
+            var w = new Schutzwerte();
+            si.Schutz = w;
+            Sammler.Versuch(s, "wmi.defender.schutz", () =>
+            {
+                var rows = Wmi.Abfrage(DefenderNs, "SELECT * FROM MSFT_MpPreference");
+                if (rows.Count == 0) { Sammler.Fehler(s, "wmi.defender.schutz", Fehler.Fehlt, "MSFT_MpPreference lieferte keine Instanz"); return; }
+                var mo = rows[0];
+                w.Pua = Wmi.Ganz(mo, "PUAProtection");
+                w.Netzschutz = Wmi.Ganz(mo, "EnableNetworkProtection");
+                w.Cloud = Wmi.Ganz(mo, "MAPSReporting");
+                w.DefenderGelesen = true;
+                List<string> ids = Wmi.Strings(mo, "AttackSurfaceReductionRules_Ids") ?? new List<string>();
+                if (ids.Exists(x => x != null && x.StartsWith("N/A", StringComparison.OrdinalIgnoreCase))) return;
+                // uint8[]: je nach WMI-Weg byte[] oder object[]; Strings() macht daraus Text.
+                List<string> aktionen = Wmi.Strings(mo, "AttackSurfaceReductionRules_Actions") ?? new List<string>();
+                if (ids.Count != aktionen.Count) { Sammler.Fehler(s, "wmi.defender.schutz", Fehler.Ausnahme, ids.Count + " Regeln, aber " + aktionen.Count + " Aktionen"); return; }
+                w.Regeln = new List<string>();
+                for (int i = 0; i < ids.Count; i++)
+                    if (!string.IsNullOrWhiteSpace(ids[i])) w.Regeln.Add(ids[i].Trim().Trim('{', '}').ToLowerInvariant() + "=" + aktionen[i]);
+            });
+            Sammler.Versuch(s, "registry.schutz", () =>
+            {
+                const string explorer = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+                using (var lm = Hklm())
+                {
+                    using (var k = lm.OpenSubKey(explorer))
+                        if (k != null) { w.AutorunSperre = RegInt(k, "NoDriveTypeAutoRun"); w.AusfuehrenGesperrt = RegInt(k, "NoRun"); }
+                    using (var k = lm.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Remote Assistance"))
+                        if (k != null) w.Fernhilfe = RegInt(k, "fAllowToGetHelp");
+                }
+                using (var cu = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
+                using (var k = cu.OpenSubKey(explorer))
+                    if (k != null && w.AusfuehrenGesperrt != 1) w.AusfuehrenGesperrt = RegInt(k, "NoRun") ?? w.AusfuehrenGesperrt;
+                w.RegistryGelesen = true;
             });
         }
 

@@ -44,11 +44,21 @@ volles Laufwerk und ein abgeschalteter Schutz lassen sich nicht abhaken.
 **Kurz nach dem Einschalten** (bis 10 Minuten) sind manche Geräte und das Netz noch nicht bereit.
 Was dabei auffällt, steht als „nicht feststellbar“ da; die Startseite misst danach ein zweites Mal.
 
+**Etwas geht nicht?** (seit 8.5): Wer ein bestimmtes Problem hat, wählt auf der Startseite eines von
+acht Themen (Internet, Ton, Drucker, Suche und Startmenü, Windows-Update, Apps, langsamer PC, Abstürze). Das Programm
+stellt aus der Messung eine Reihe von Schritten zusammen, die wahrscheinlichsten und harmlosesten zuerst,
+und zeigt sie einzeln. Nach jedem Schritt fragt es, ob es wieder geht. Ein Schritt ist eine Maßnahme mit
+Vorschau und Nachweis, ein Werkzeug, eine Einstellungsseite von Windows oder ein Handgriff.
+
+**Mehreres auf einmal** (seit 8.5): Ab 2 Punkten mit einer Maßnahme der Stufe 1 oder 2 steht über dem
+Ergebnis „Auswählen und beheben“. Vorgewählt ist nur Stufe 1. Es gibt eine Nachfrage von Windows, und
+jede Maßnahme behält ihren eigenen Nachweis und ihr eigenes „Rückgängig“.
+
 **Tiefenprüfung** (auf Wunsch, 5 bis 10 Minuten): lässt Windows seine eigenen Dateien und
 Bausteine durchsehen. Meldet nur, repariert nichts.
 
-**Beheben**: gibt es nur für das, was ein Befund benennt. 30 Maßnahmen hängen an Karten (17
-seit 8.2, 13 seit 8.3), siehe unten. Bei der Reparatur der Windows-Dateien wird vorher ein
+**Beheben**: gibt es nur für das, was ein Befund benennt. 31 Maßnahmen hängen an Karten (17
+seit 8.2, 13 seit 8.3, eine seit 8.5), siehe unten. Bei der Reparatur der Windows-Dateien wird vorher ein
 Sicherungspunkt angelegt; das Programm prüft, ob er wirklich entstanden ist. Was sich nicht
 umkehren lässt (Stufe 3), läuft nur nach einem Häkchen unter „Was verloren geht“; ein Hinweis
 ohne Schaltfläche bleibt nur „Vorherigen Treiber wiederherstellen“.
@@ -77,7 +87,7 @@ Systembild auf (Rechnername, Benutzername, Seriennummern und Adressen werden ent
 ### Maßnahmen: Beheben, Nachweis, Rückgängig
 
 **Karte „Beheben“.** Jede Karte, deren Befund eine Maßnahme kennt, trägt die Schaltfläche
-„Beheben: <Name>“ (bei zwei oder drei Maßnahmen entsprechend viele Schaltflächen). 30
+„Beheben: <Name>“ (bei zwei oder drei Maßnahmen entsprechend viele Schaltflächen). 31
 Maßnahmen hängen an Karten. Seit 8.2 (Stufe 1 und 2): DNS-Cache leeren, Adresse neu vom Router
 anfordern, Namensserver auf automatisch zurücksetzen, Virensignaturen aktualisieren, Schnellscan
 ausführen, Firewall einschalten, SmartScreen auf „Warnen“ stellen, Benutzerkontensteuerung
@@ -89,7 +99,9 @@ der Antwort „wieder einschalten“ auf die Frage zum Gerät). Seit 8.3 dazu dr
 zurücksetzen) und zehn der Stufe 3: Winsock zurücksetzen, IP-Stack zurücksetzen, Firewall auf
 Werkseinstellung zurücksetzen, Dateisystem kurz reparieren (Spot-Fix), Dateisystem vollständig
 reparieren, Treiber neu installieren, Papierkorb leeren, Arbeitsspeicher-Test planen, Windows
-Update zurücksetzen, Reparatur der Windows-Dateien. Ein Hinweis ohne Schaltfläche bleibt nur
+Update zurücksetzen, Reparatur der Windows-Dateien. Seit 8.5 dazu: Rettungsumgebung einschalten
+(Stufe 1). Drei weitere gibt es nur unter „Etwas geht nicht?“: Tondienste, Netzwerkanschluss sowie
+Taskleiste und Startmenü neu starten. Ein Hinweis ohne Schaltfläche bleibt nur
 „Vorherigen Treiber wiederherstellen“ (Geräte-Manager).
 
 **Vorschau.** Der Klick öffnet zuerst eine Vorschau: Was passiert, Was bleibt, Risiko, dazu
@@ -135,6 +147,26 @@ Virensignaturen aktualisieren, Schnellscan ausführen, Firewall einschalten, Lau
 (nur Scan), Wiederherstellungspunkt anlegen); Voreinstellung: alle aus. Die geplante Wartung
 führt eine freigegebene Maßnahme nur aus, wenn die Prüfung sie in diesem Lauf vorschlägt,
 misst danach erneut und schreibt den Nachweis ins Protokoll.
+
+### Schutz verstärken
+
+Seit 8.5, im Fuß der Startseite. Acht Schutzfunktionen, die Windows mitbringt, mit ihrem Stand auf diesem
+PC (an, aus, gesperrt oder nicht lesbar):
+
+| Punkt | Was eingeschaltet wird |
+| --- | --- |
+| Beipack-Programme blockieren | Defender: Schutz vor potenziell unerwünschten Anwendungen |
+| Unbekannte Dateien sofort prüfen | Defender: cloudbasierter Schutz |
+| Einfallswege aus Mail, Office und Skripten | Defender: 6 Regeln zur Verringerung der Angriffsfläche |
+| Kennwörter vor Diebstahl schützen | Defender: 2 Regeln zur Verringerung der Angriffsfläche |
+| Betrugsseiten in jedem Programm sperren | Defender: Netzwerkschutz (nur Pro und Enterprise) |
+| Automatischer Start von USB-Sticks | Richtlinie `NoDriveTypeAutoRun` = 255 |
+| Fenster „Ausführen“ sperren | Richtlinie `NoRun` für das eigene Konto |
+| Fernzugriff schließen | Remotedesktop und Remoteunterstützung aus |
+
+Die ersten sechs empfiehlt das Programm, die letzten zwei hängen davon ab, wie jemand arbeitet. Von
+selbst schaltet es nichts ein. Es schaltet über diesen Weg auch nichts aus: zurück geht es nur über
+„Rückgängig“ und nur auf die gemerkten Werte. Vorhandene Regeln eines Administrators bleiben stehen.
 
 ## Alle Werkzeuge
 
